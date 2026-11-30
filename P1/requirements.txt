@@ -1,5 +1,8 @@
+fastapi
+uvicorn
 numpy
 scipy
 Pillow
 PyWavelets
 pytest
+python-multipart

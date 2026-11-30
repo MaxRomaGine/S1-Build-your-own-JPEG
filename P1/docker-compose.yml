@@ -1,0 +1,18 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: jpeg-api
+    ports:
+      - "8000:8000"
+    environment:
+      FFMPEG_URL: http://ffmpeg:8001
+    depends_on:
+      - ffmpeg
+
+  ffmpeg:
+    build:
+      context: ./ffmpeg
+      dockerfile: Dockerfile
+    container_name: ffmpeg-service
