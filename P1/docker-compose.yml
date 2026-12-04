@@ -9,10 +9,21 @@ services:
     environment:
       FFMPEG_URL: http://ffmpeg:8001
     depends_on:
-      - ffmpeg
+      ffmpeg:
+        condition: service_healthy
 
   ffmpeg:
     build:
       context: ./ffmpeg
       dockerfile: Dockerfile
     container_name: ffmpeg-service
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=2)"
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s

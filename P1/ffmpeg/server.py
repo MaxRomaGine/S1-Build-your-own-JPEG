@@ -1,9 +1,178 @@
+
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from urllib.parse import urlparse, parse_qs
+from pathlib import Path
 import subprocess
 import json
+import tempfile
+import re
+import math
+
+
+# Maximum upload size: 25 MB.
+MAX_FILE_SIZE = 25 * 1024 * 1024
+
+
+def run_ffmpeg(command):
+    """Execute an FFmpeg command and report errors."""
+    return subprocess.run(
+        command,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+
+def encode_image(source, destination, codec, quality):
+    """
+    Encode an image using the requested codec and quality.
+
+    JPEG uses FFmpeg's qscale range (2-31).
+    JPEG2000 uses the quality values explored in S1.
+    """
+    command = [
+        "ffmpeg",
+        "-hide_banner",
+        "-loglevel", "error",
+        "-y",
+        "-i", str(source),
+        "-frames:v", "1",
+    ]
+
+    if codec == "jpeg2000":
+        command.extend(["-c:v", "jpeg2000"])
+
+    command.extend([
+        "-q:v", str(quality),
+        "-pix_fmt", "gray",
+        str(destination),
+    ])
+
+    run_ffmpeg(command)
+
+    return destination.stat().st_size
+
+
+def calculate_metrics(original, compressed):
+    """Calculate PSNR and SSIM using FFmpeg."""
+    results = {}
+
+    for metric in ("psnr", "ssim"):
+        command = [
+            "ffmpeg",
+            "-hide_banner",
+            "-i", str(original),
+            "-i", str(compressed),
+            "-filter_complex", metric,
+            "-f", "null",
+            "-",
+        ]
+
+        process = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+
+        if metric == "psnr":
+            pattern = r"average:([\d.]+|inf)"
+        else:
+            pattern = r"All:([\d.]+)"
+
+        match = re.search(pattern, process.stderr)
+
+        if match is None:
+            raise RuntimeError(
+                f"FFmpeg did not return {metric}."
+            )
+
+        value = float(match.group(1))
+
+        results[metric] = (
+            None if not math.isfinite(value) else value
+        )
+
+    return results
+
+
+def find_best_encoding(original, target_size, codec, folder):
+    """
+    Try different quality values and select the encoding
+    whose file size is closest to the target.
+    """
+    if codec == "mjpeg":
+        qualities = range(2, 32)
+        extension = ".jpg"
+    else:
+        qualities = (50, 60, 70, 80, 90, 100)        
+        extension = ".jp2"
+
+    best_result = None
+
+    for quality in qualities:
+        output = folder / f"{codec}_{quality}{extension}"
+
+        try:
+            size = encode_image(
+                original,
+                output,
+                codec,
+                quality,
+            )
+            
+        except subprocess.CalledProcessError:
+            continue
+
+        difference = abs(size - target_size)
+
+        if best_result is None or difference < best_result["difference"]:
+            best_result = {
+                "file": output,
+                "size": size,
+                "quality": quality,
+                "difference": difference,
+            }
+
+    if best_result is None:
+        raise RuntimeError(
+            f"Could not encode image using {codec}."
+        )
+
+    metrics = calculate_metrics(
+        original,
+        best_result["file"],
+    )
+
+    
+    return {
+        "file_size_bytes": best_result["size"],
+        "target_size_difference_bytes": best_result["difference"],
+        "target_size_reached": best_result["size"] == target_size,
+        "quality": best_result["quality"],
+        "psnr": metrics["psnr"],
+        "ssim": metrics["ssim"],
+    }
+
 
 
 class FFmpegHandler(BaseHTTPRequestHandler):
+
+    def send_json(self, status, data):
+        """Send a JSON HTTP response."""
+        body = json.dumps(data).encode("utf-8")
+
+        self.send_response(status)
+        self.send_header(
+            "Content-Type",
+            "application/json",
+        )
+        self.send_header(
+            "Content-Length",
+            str(len(body)),
+        )
+        self.end_headers()
+        self.wfile.write(body)
 
     def do_GET(self):
         if self.path == "/health":
@@ -12,21 +181,118 @@ class FFmpegHandler(BaseHTTPRequestHandler):
                 "ffmpeg": subprocess.run(
                     ["ffmpeg", "-version"],
                     capture_output=True,
-                    text=True
-                ).stdout.splitlines()[0]
+                    text=True,
+                ).stdout.splitlines()[0],
             }
 
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps(response).encode())
+            self.send_json(200, response)
 
         else:
-            self.send_response(404)
-            self.end_headers()
+            self.send_json(404, {"error": "Not found"})
+
+    def do_POST(self):
+        parsed_url = urlparse(self.path)
+
+        if parsed_url.path != "/battle":
+            self.send_json(404, {"error": "Not found"})
+            return
+
+        try:
+            parameters = parse_qs(parsed_url.query)
+
+            target_values = parameters.get("target_size")
+
+            if not target_values:
+                self.send_json(
+                    400,
+                    {"error": "target_size is required"},
+                )
+                return
+
+            target_size = int(target_values[0])
+
+            if target_size <= 0:
+                self.send_json(
+                    400,
+                    {"error": "target_size must be positive"},
+                )
+                return
+
+            content_length = int(
+                self.headers.get("Content-Length", 0)
+            )
+
+            if content_length <= 0 or content_length > MAX_FILE_SIZE:
+                self.send_json(
+                    400,
+                    {"error": "Invalid or oversized image"},
+                )
+                return
+
+            image_data = self.rfile.read(content_length)
+
+            with tempfile.TemporaryDirectory() as temp_dir:
+                folder = Path(temp_dir)
+
+                input_file = folder / "input_image"
+                original_file = folder / "original_gray.png"
+
+                input_file.write_bytes(image_data)
+
+                # Convert the input to grayscale, as in S1.
+                run_ffmpeg([
+                    "ffmpeg",
+                    "-hide_banner",
+                    "-loglevel", "error",
+                    "-y",
+                    "-i", str(input_file),
+                    "-frames:v", "1",
+                    "-vf", "format=gray",
+                    str(original_file),
+                ])
+
+                if not original_file.is_file():
+                    raise RuntimeError(
+                        "Could not convert input image."
+                    )
+
+                jpeg = find_best_encoding(
+                    original_file,
+                    target_size,
+                    "mjpeg",
+                    folder,
+                )
+
+                jpeg2000 = find_best_encoding(
+                    original_file,
+                    target_size,
+                    "jpeg2000",
+                    folder,
+                )
+
+                response = {
+                    "target_size_bytes": target_size,
+                    "jpeg": jpeg,
+                    "jpeg2000": jpeg2000,
+                }
+
+                self.send_json(200, response)
+
+        except ValueError:
+            self.send_json(
+                400,
+                {"error": "target_size must be an integer"},
+            )
+
+        except Exception as exc:
+            self.send_json(
+                500,
+                {"error": str(exc)},
+            )
 
 
 server = HTTPServer(("0.0.0.0", 8001), FFmpegHandler)
+
 print("FFmpeg service running on port 8001")
 
 server.serve_forever()

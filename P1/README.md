@@ -1,4 +1,206 @@
-# P1 – Docker and Multimedia Tools
+# P1 – Ship it! JPEG as a Service
+
+## Project Overview
+
+This project extends the JPEG image-processing functionality developed in Seminar 1 (S1) into a service-based application using FastAPI and Docker.
+
+The application provides an HTTP API for image processing, color conversion, Mini-JPEG encoding and JPEG vs JPEG2000 comparison.
+
+The project is organized into two main services:
+
+- **API service:** A FastAPI application that handles HTTP requests, validates uploaded images and executes the image-processing operations.
+- **FFmpeg service:** A separate Python HTTP server that uses FFmpeg to perform JPEG and JPEG2000 encoding and calculate image-quality metrics.
+
+Both services run in separate Docker containers and communicate through the Docker Compose network.
+
+## Architecture
+
+The following diagram illustrates the application architecture, its main components and the communication between the API and FFmpeg services.
+
+![Project Architecture](images/architecture.png)
+
+## Project Structure
+
+```text
+P1/
+├── app/
+│   └── main.py
+├── services/
+│   ├── color_translator.py
+│   ├── jpeg_block.py
+│   ├── jpeg_service.py
+│   ├── rle.py
+│   └── wavelet_codec.py
+├── ffmpeg/
+│   ├── Dockerfile
+│   └── server.py
+├── tests/
+│   ├── conftest.py
+│   ├── test_api.py
+│   └── test_migration.py
+├── images/
+├── Dockerfile
+├── docker-compose.yml
+├── requirements.txt
+├── README.md
+└── PROMPTS.md
+```
+
+## Running the Project
+
+### Requirements
+
+- Docker Desktop
+- Docker Compose
+
+### Starting the services
+
+From the `P1` directory, build and start both containers:
+
+```bash
+docker compose up --build -d
+```
+
+Check that both services are running:
+
+```bash
+docker compose ps
+```
+
+The API is available at:
+
+- API: http://localhost:8000
+- Interactive documentation (Swagger UI): http://localhost:8000/docs
+- OpenAPI specification: http://localhost:8000/openapi.json
+
+### Stopping the services
+
+```bash
+docker compose down
+```
+
+## API Endpoints
+
+The application exposes the following endpoints.
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/health` | Checks whether the API is running. |
+| GET | `/ffmpeg/health` | Checks communication with the FFmpeg service. |
+| POST | `/color/rgb-to-yuv` | Converts RGB values into YUV. |
+| POST | `/image/resize` | Resizes an uploaded image. |
+| POST | `/image/chroma` | Applies JPEG chroma subsampling. |
+| POST | `/jpeg/encode` | Executes the Mini-JPEG encoding pipeline. |
+| POST | `/battle` | Compares JPEG and JPEG2000 compression. |
+
+### 1. API Health Check
+
+Checks whether the FastAPI application is running.
+
+```bash
+curl http://localhost:8000/health
+```
+
+Expected response:
+
+```json
+{
+  "status": "ok"
+}
+```
+
+### 2. FFmpeg Health Check
+
+Checks whether the API can communicate with the FFmpeg container and retrieve its version.
+
+```bash
+curl http://localhost:8000/ffmpeg/health
+```
+
+### 3. RGB to YUV Conversion
+
+Converts RGB values into YUV.
+
+**Input:** RGB values as JSON.
+
+```bash
+curl -X POST http://localhost:8000/color/rgb-to-yuv \
+  -H "Content-Type: application/json" \
+  -d '{"r": 255, "g": 0, "b": 0}'
+```
+
+**Output:** JSON containing the Y, U and V components.
+
+### 4. Image Resizing
+
+Uploads an image and resizes it using the specified factor.
+
+**Input:** Image file and resize factor.
+
+```bash
+curl -X POST "http://localhost:8000/image/resize?factor=2" \
+  -F "file=@images/test.JPG" \
+  --output resized.png
+```
+
+The factor determines how much the original dimensions are divided. For example, a factor of 2 produces an image with half the original width and height.
+
+**Output:** Resized PNG image.
+
+### 5. Chroma Subsampling
+
+Uploads an image and applies the selected JPEG chroma subsampling mode.
+
+Available modes:
+
+- `4:4:4`
+- `4:2:2`
+- `4:2:0`
+
+**Input:** Image file and subsampling mode.
+
+```bash
+curl -X POST "http://localhost:8000/image/chroma?subsampling=4:2:0" \
+  -F "file=@images/test.JPG" \
+  --output chroma.jpg
+```
+
+**Output:** JPEG image with the selected chroma subsampling.
+
+### 6. Mini-JPEG Encoding
+
+Uploads an image and executes the Mini-JPEG processing pipeline.
+
+**Input:** Image file and quality value (1–100).
+
+```bash
+curl -X POST "http://localhost:8000/jpeg/encode?quality=50" \
+  -F "file=@images/test.JPG"
+```
+
+**Output:** JSON containing:
+
+- Original raw image size.
+- Reconstructed image size.
+- Number of RLE pairs.
+- PSNR.
+- Encoding quality.
+- Processed image dimensions.
+
+### 7. JPEG vs JPEG2000 Battle
+
+Compares JPEG and JPEG2000 compression for an uploaded image using a target file size.
+
+**Input:** Image file and target size in bytes.
+
+```bash
+curl -X POST "http://localhost:8000/battle?target_size=50000" \
+  -F "file=@images/test.JPG"
+```
+
+**Output:** JSON containing the resulting file size, size difference, selected quality, PSNR and SSIM for both codecs.
+
+The endpoint communicates with the FFmpeg container, which performs the encoding and calculates the image-quality metrics.
 
 ## Exercise 1 – FastAPI
 
@@ -230,3 +432,295 @@ The following screenshot shows the Docker Compose startup process for the two se
 ### Communication Method Justification
 
 When choosing the method we decided to chose HTTP communication because our application is already structured as an API, so communicating with a separate FFmpeg service through HTTP fits easier in the project and its cleaner and makes the project more centered we think.
+
+---
+
+## Exercise 6 – JPEG vs JPEG2000 as a Service
+
+In this exercise, the JPEG vs JPEG2000 comparison developed in Seminar 1 (Exercise 9) was converted into a service using FastAPI and Docker.
+
+The user uploads an image and specifies a target file size. The application forwards the image to a separate FFmpeg container, which encodes it using both JPEG and JPEG2000 and calculates the corresponding PSNR and SSIM metrics.
+
+### Architecture
+
+The implementation uses two Docker services:
+
+- **API service:** Receives HTTP requests through FastAPI, validates the uploaded image and forwards it to FFmpeg.
+- **FFmpeg service:** Performs the JPEG and JPEG2000 encoding, searches for the closest available file size and calculates image-quality metrics.
+
+The containers communicate through the Docker Compose network. The API accesses the FFmpeg service using the `FFMPEG_URL` environment variable (`http://ffmpeg:8001`).
+
+### Implemented endpoint
+
+`POST /battle?target_size=<bytes>`
+
+**Input:**
+- `file`: Image uploaded as a multipart file.
+- `target_size`: Desired output file size in bytes.
+
+**Output:**
+
+A JSON response containing:
+- Requested target size.
+- Resulting file size for each codec.
+- Difference between the resulting and target sizes.
+- Whether the target size was reached.
+- Selected encoding quality.
+- PSNR and SSIM values for each codec.
+
+### Running the services
+
+From the `P1` directory:
+
+```bash
+docker compose up -d --build
+```
+
+Check the running containers:
+
+```bash
+docker compose ps
+```
+
+The API documentation is available at:
+
+<http://localhost:8000/docs>
+
+### Testing the endpoint
+
+The endpoint was tested using Swagger UI and the following terminal command:
+
+```bash
+curl -X POST "http://localhost:8000/battle?target_size=50000" \
+  -F "file=@images/test.JPG"
+```
+
+The test image was `test.JPG`, with a resolution of 2592 × 3888 pixels. The requested target size was 50,000 bytes.
+
+### Results
+
+The endpoint successfully returned HTTP `200 OK` with the following JSON response:
+
+```json
+{
+  "target_size_bytes": 50000,
+  "jpeg": {
+    "file_size_bytes": 228808,
+    "target_size_difference_bytes": 178808,
+    "target_size_reached": false,
+    "quality": 31,
+    "psnr": 35.047328,
+    "ssim": 0.88024
+  },
+  "jpeg2000": {
+    "file_size_bytes": 91291,
+    "target_size_difference_bytes": 41291,
+    "target_size_reached": false,
+    "quality": 100,
+    "psnr": 34.391857,
+    "ssim": 0.881329
+  }
+}
+```
+
+![Successful JPEG vs JPEG2000 API response](images/ex6-battle-success.png)
+
+Neither codec reached the requested target size with the tested quality settings. However, JPEG2000 produced a smaller file and came closer to the requested size.
+
+JPEG achieved a slightly higher PSNR (35.047328 compared with 34.391857), whereas JPEG2000 achieved a slightly higher SSIM (0.881329 compared with 0.88024).
+
+The results demonstrate that JPEG2000 achieved a substantially smaller file size for this image, while maintaining very similar image-quality measurements.
+
+### Conclusion
+
+The `/battle` endpoint was successfully implemented and tested. FastAPI correctly communicates with the FFmpeg container, and both codecs are processed successfully. The service returns the requested comparison metrics in JSON format, including information indicating whether the target file size was reached.
+
+---
+
+## Exercise 7 – Automated Testing and Code Coverage
+
+In this exercise, automated tests were extended to cover the FastAPI endpoints, including the JPEG vs JPEG2000 comparison endpoint implemented in Exercise 6.
+
+The tests use `pytest` and FastAPI's `TestClient` to verify the API responses, input validation and error handling.
+
+### Testing the API endpoints
+
+The existing API tests were kept, and six additional tests were implemented for `POST /battle`.
+
+The new tests cover:
+
+- **Successful battle:** Verifies that the endpoint correctly returns the comparison results received from the FFmpeg service.
+- **Invalid image:** Checks that invalid image uploads are rejected.
+- **Invalid target size:** Verifies that non-positive target sizes are rejected.
+- **FFmpeg HTTP error:** Checks that HTTP errors returned by the FFmpeg service are handled correctly.
+- **FFmpeg connection error:** Verifies that connection failures are converted into an HTTP 502 response.
+- **Invalid FFmpeg response:** Checks that malformed JSON responses from FFmpeg are handled correctly.
+
+The FFmpeg communication was mocked in these tests, allowing the API's behaviour to be tested independently of the actual encoding process.
+
+### Running the tests inside Docker
+
+The tests were executed inside the API container using Docker Compose:
+
+```bash
+docker compose run --rm api pytest tests/test_api.py -v
+```
+
+The API test suite collected 16 tests, and all 16 passed successfully.
+
+The complete test suite, including the migrated S1 tests, was executed together with code coverage:
+
+```bash
+docker compose run --rm api pytest \
+  --cov=app \
+  --cov=services \
+  --cov-report=term-missing
+```
+
+### Results
+
+The complete test suite collected **49 tests**, all of which passed successfully.
+
+The final coverage results were:
+
+| Module | Coverage |
+|---|---:|
+| app/main.py | 88% |
+| services/color_translator.py | 100% |
+| services/jpeg_block.py | 100% |
+| services/jpeg_service.py | 95% |
+| services/rle.py | 100% |
+| services/wavelet_codec.py | 100% |
+| **Total** | **94%** |
+
+The total coverage exceeded the required 70%.
+
+![Automated tests and code coverage results](images/tests2.png)
+
+### Testing corrections and verification
+
+During testing, the new `/battle` tests were initially not being collected inside Docker because the API image contained an older copy of the test files.
+
+The API image was rebuilt to include the updated tests. The test collection was checked again inside the container, and all six new tests were successfully executed.
+
+The final test run confirmed that all 49 tests passed and that the project achieved 94% total code coverage.
+
+### Conclusion
+
+The automated test suite successfully verifies the API endpoints and the migrated S1 functionality. The tests run inside Docker Compose, and the final coverage of 94% exceeds the required 70% threshold.
+
+
+## Exercise 8 – README and Architecture
+
+In this exercise, the project documentation was extended to describe the complete application architecture and provide instructions for running and using the service.
+
+### Architecture Diagram
+
+A Mermaid architecture diagram was generated from the project implementation and checked against the actual code.
+
+The diagram represents:
+
+- The FastAPI application and its endpoints.
+- The processing modules contained in `services/`.
+- The separate FFmpeg container and its HTTP server.
+- The communication between both containers through the Docker Compose network.
+- The JPEG and JPEG2000 processing and image-quality calculations.
+
+### Documentation
+
+The README was extended with:
+
+- An overview of the project and its main components.
+- The project directory structure.
+- Requirements and instructions for starting and stopping the Docker services.
+- A description of all available API endpoints.
+- `curl` examples showing how to send requests to every endpoint.
+
+The commands and endpoint descriptions were checked against the actual FastAPI implementation and Docker Compose configuration.
+
+### Conclusion
+
+The README provides an overview of the system architecture and explains how to build, run and interact with the application. It is intended to allow someone unfamiliar with the project to understand its components and use the API independently.
+
+---
+
+## Exercise 9 – AI Infrastructure Review
+
+In this exercise, the Docker infrastructure was reviewed with AI to identify improvements related to container security, image size, layer caching and service reliability.
+
+### Improvements implemented
+
+The following changes were made:
+
+- **Non-root users:** Both the API and FFmpeg containers now run using dedicated non-root users, reducing unnecessary privileges.
+- **Optimized FFmpeg installation:** Used `--no-install-recommends` to avoid installing unnecessary packages.
+- **Health checks:** Added a health check to the FFmpeg service so that the API only starts after FFmpeg is healthy.
+- **Docker layer caching:** Preserved the existing dependency installation order to avoid reinstalling Python dependencies whenever application code changes.
+
+Some suggestions, such as switching to Alpine images, removing tests from the API image and introducing multi-stage builds, were rejected because they could introduce compatibility issues or unnecessary complexity.
+
+### Image size comparison
+
+The images were measured before and after the improvements:
+
+| Image | Before | After |
+|---|---:|---:|
+| API | 133 MB | 130 MB |
+| FFmpeg | 272 MB | 208 MB |
+| **Total** | **405 MB** | **338 MB** |
+
+The combined image content size decreased by approximately **16.5% (67 MB)**.
+
+### Verification
+
+After rebuilding the containers:
+
+- Both services started successfully.
+- Both containers were verified to run as non-root users.
+- The FFmpeg health check worked correctly.
+- All 49 automated tests passed.
+- Total code coverage remained at 94%.
+
+For a detailed explanation of the AI suggestions, accepted and rejected decisions, and verification results, see [AI_REVIEW.md](AI_REVIEW.md).
+
+## Exercise 10 – AI as Attacker
+
+In this exercise, AI was used to identify potential vulnerabilities and robustness issues in the API. Several attacks were then performed against the running Dockerized application.
+
+### Attacks performed
+
+The following scenarios were tested:
+
+- **Corrupt images:** Invalid image files were uploaded. The API correctly rejected them with HTTP 400.
+- **Path traversal:** An image was uploaded using the filename `../../etc/passwd`. The API processed the image without using the filename as a filesystem path. No path traversal vulnerability was demonstrated.
+- **Oversized uploads:** A 30 MB file was uploaded. This revealed that the API did not have an explicit upload-size limit.
+- **Excessive image dimensions:** Images at and above the configured 100-million-pixel limit were tested. The API accepted the image at the limit and rejected the image exceeding it.
+- **Concurrent requests:** 100 simultaneous resize requests were sent. All returned HTTP 200.
+
+### Security improvement
+
+The missing upload-size validation was addressed by introducing a maximum upload size of 10 MB in the shared image-loading function.
+
+Files exceeding this limit are now rejected with HTTP 413 (Payload Too Large).
+
+The fix was verified with additional requests:
+- Normal image: HTTP 200.
+- Large valid image within the configured limits: HTTP 200.
+- 30 MB upload: HTTP 413.
+
+**Commit:** `46c9186` – Add upload size limit to image endpoints.
+
+### Regression testing
+
+After implementing the fix, the complete test suite was executed inside Docker:
+
+```bash
+docker compose run --rm api pytest --cov=app --cov=services --cov-report=term-missing
+```
+
+Results:
+- 49 tests passed.
+- Total code coverage: 94%.
+- `app/main.py` coverage: 88%.
+
+A detailed record of the attacks, results and fix is available in [AI_ATTACKS.md](AI_ATTACKS.md).

@@ -4,6 +4,9 @@ import numpy as np
 from PIL import Image
 from fastapi.testclient import TestClient
 
+import json
+import urllib.error
+from unittest.mock import patch
 from app.main import app
 
 
@@ -185,3 +188,154 @@ def test_jpeg_encode_rejects_small_image():
     )
 
     assert response.status_code == 400
+
+
+# ---------------------------------------------------------------------
+# JPEG vs JPEG2000 battle
+# ---------------------------------------------------------------------
+
+def test_battle_success(monkeypatch):
+    """Test a successful JPEG vs JPEG2000 comparison."""
+
+    expected_result = {
+        "jpeg": {"psnr": 35.5, "ssim": 0.95},
+        "jpeg2000": {"psnr": 38.2, "ssim": 0.97},
+    }
+
+    def mock_urlopen(request, timeout):
+        assert request.full_url.endswith("/battle?target_size=10000")
+        assert request.method == "POST"
+        assert timeout == 120
+
+        return BytesIO(json.dumps(expected_result).encode("utf-8"))
+
+    monkeypatch.setattr(
+        "app.main.urllib.request.urlopen",
+        mock_urlopen,
+    )
+
+    image_buffer = create_test_image(32, 32)
+
+    response = client.post(
+        "/battle",
+        files={
+            "file": ("test.png", image_buffer, "image/png"),
+        },
+        params={"target_size": 10000},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == expected_result
+
+
+def test_battle_rejects_invalid_image():
+    """Test that an invalid image is rejected."""
+
+    response = client.post(
+        "/battle",
+        files={
+            "file": ("invalid.png", b"not an image", "image/png"),
+        },
+        params={"target_size": 10000},
+    )
+
+    assert response.status_code == 400
+
+
+def test_battle_rejects_invalid_target_size():
+    """Test that a non-positive target size is rejected."""
+
+    image_buffer = create_test_image()
+
+    response = client.post(
+        "/battle",
+        files={
+            "file": ("test.png", image_buffer, "image/png"),
+        },
+        params={"target_size": 0},
+    )
+
+    assert response.status_code == 422
+
+
+def test_battle_handles_ffmpeg_http_error(monkeypatch):
+    """Test that FFmpeg HTTP errors are converted to HTTP 502."""
+
+    def mock_urlopen(request, timeout):
+        raise urllib.error.HTTPError(
+            url=request.full_url,
+            code=500,
+            msg="Internal Server Error",
+            hdrs=None,
+            fp=BytesIO(b"FFmpeg processing failed"),
+        )
+
+    monkeypatch.setattr(
+        "app.main.urllib.request.urlopen",
+        mock_urlopen,
+    )
+
+    image_buffer = create_test_image()
+
+    response = client.post(
+        "/battle",
+        files={
+            "file": ("test.png", image_buffer, "image/png"),
+        },
+        params={"target_size": 10000},
+    )
+
+    assert response.status_code == 502
+    assert "FFmpeg service error" in response.json()["detail"]
+
+
+def test_battle_handles_connection_error(monkeypatch):
+    """Test that FFmpeg connection failures are handled."""
+
+    def mock_urlopen(request, timeout):
+        raise urllib.error.URLError("Connection refused")
+
+    monkeypatch.setattr(
+        "app.main.urllib.request.urlopen",
+        mock_urlopen,
+    )
+
+    image_buffer = create_test_image()
+
+    response = client.post(
+        "/battle",
+        files={
+            "file": ("test.png", image_buffer, "image/png"),
+        },
+        params={"target_size": 10000},
+    )
+
+    assert response.status_code == 502
+    assert "Could not communicate" in response.json()["detail"]
+
+
+def test_battle_handles_invalid_ffmpeg_json(monkeypatch):
+    """Test that malformed FFmpeg JSON responses are rejected."""
+
+    def mock_urlopen(request, timeout):
+        return BytesIO(b"this is not valid JSON")
+
+    monkeypatch.setattr(
+        "app.main.urllib.request.urlopen",
+        mock_urlopen,
+    )
+
+    image_buffer = create_test_image()
+
+    response = client.post(
+        "/battle",
+        files={
+            "file": ("test.png", image_buffer, "image/png"),
+        },
+        params={"target_size": 10000},
+    )
+
+    assert response.status_code == 502
+    assert response.json()["detail"] == (
+        "FFmpeg returned an invalid JSON response."
+    )

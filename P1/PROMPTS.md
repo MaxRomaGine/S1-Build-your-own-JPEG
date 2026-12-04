@@ -136,3 +136,191 @@ The implementation and testing were verified manually through the terminal.
 - Tested communication between the API and FFmpeg containers using `curl http://localhost:8000/ffmpeg/health`.
 - Verified that the FFmpeg container executed FFmpeg and returned its version information through the API.
 - Captured screenshots documenting the Docker Compose setup and inter-container communication.
+
+---
+
+## Exercise 6 – JPEG vs JPEG2000 as a Service
+
+### Understanding and implementation
+
+- Asked AI to guide the implementation of Exercise 6, adapting the JPEG vs JPEG2000 comparison from Seminar 1 (Exercise 9) into a FastAPI service.
+- Asked for explanations of how the API container and FFmpeg container communicate through Docker Compose.
+- Asked how to configure and use the `FFMPEG_URL` environment variable.
+- Asked for help implementing the JPEG and JPEG2000 encoding search, selecting the candidate closest to a user-provided target file size.
+- Asked for explanations of the PSNR and SSIM calculations and how to return the results as JSON.
+
+### Testing and troubleshooting
+
+- Asked AI how to verify that the FFmpeg service was running and accessible from the API container.
+- Asked for help troubleshooting Docker Compose commands and container communication.
+- Asked how to test the FFmpeg `/battle` endpoint independently using Python's `urllib` module.
+- Asked how to inspect the available JPEG2000 encoder options in FFmpeg.
+- Asked whether the JPEG2000 quality parameter could be controlled using FFmpeg's `-q:v` option.
+- Asked for help inspecting the encoding sizes for each tested quality setting through Docker logs.
+- Asked how to integrate the FFmpeg functionality into the public FastAPI `/battle` endpoint.
+- Asked for help testing the completed endpoint through Swagger UI and `curl`.
+
+### Manual corrections and verification
+
+- Configured the FFmpeg service in `docker-compose.yml`, exposing it internally on port 8001 and configuring the API to use `http://ffmpeg:8001`.
+- Corrected the working-directory issue when running Docker Compose commands from outside the `P1` directory.
+- Verified that the API container could communicate with the FFmpeg container through its internal Docker network.
+- Inspected the available JPEG2000 encoder options using `ffmpeg -h encoder=jpeg2000`.
+- Preserved the original JPEG2000 quality values from the S1 experiment: 50, 60, 70, 80, 90 and 100.
+- Added debugging output to inspect the file sizes produced by each quality setting. Used `flush=True` so the Python output appeared immediately in the Docker logs.
+- Observed that the tested quality ranges did not produce files as small as the requested 50,000 bytes.
+- Implemented the FastAPI `/battle` endpoint, reusing the existing image-loading validation function and forwarding the original uploaded image bytes to FFmpeg.
+- Added error handling for communication failures and invalid responses from the FFmpeg service.
+- Tested the endpoint through Swagger UI and `curl`, receiving HTTP `200 OK`.
+- Added fields to the JSON response to report the difference between the requested and resulting file sizes and whether the target was reached.
+
+### Verified test results
+
+Test image: `images/test.JPG`
+
+Resolution: 2592 × 3888 pixels
+
+Target file size: 50,000 bytes
+
+Observed results:
+
+- **JPEG:** 228,808 bytes, quality 31, PSNR 35.047328, SSIM 0.88024. The target was not reached.
+- **JPEG2000:** 91,291 bytes, quality 100, PSNR 34.391857, SSIM 0.881329. The target was not reached.
+
+The endpoint successfully returned both results in JSON format with HTTP `200 OK`.
+
+The main limitation identified was that the tested encoding quality ranges did not include settings capable of reaching the requested target size for this particular image.
+
+---
+
+## Exercise 7 – Automated Testing and Code Coverage
+
+### Test generation and implementation
+
+- Asked AI to review the existing automated API tests and identify endpoints and behaviours that were not yet covered.
+- Asked AI to generate additional tests for the `/battle` endpoint using FastAPI's `TestClient`.
+- Asked AI to help test successful requests, invalid image uploads, invalid target sizes and errors returned by the FFmpeg service.
+- Asked AI to explain how to mock the FFmpeg HTTP request using `monkeypatch`, allowing the API tests to run without performing actual image compression.
+- Asked AI to help configure and execute `pytest-cov` to measure the project's code coverage.
+
+### Testing and troubleshooting
+
+- Executed the API tests inside Docker using `docker compose run --rm api pytest tests/test_api.py -v`.
+- Initially, Docker continued to collect only the original 10 API tests, even though the six new tests had been added locally.
+- Asked AI to help investigate the discrepancy between the local test file and the version available inside the container.
+- Inspected the Docker Compose configuration and checked whether the new test functions were present inside the container.
+- Identified that the API image contained an older copy of the project files.
+- Rebuilt the API image using `docker compose build --no-cache api`.
+- Verified that the six new test functions were then available inside Docker.
+
+### Verification
+
+- Ran the API test suite and verified that all 16 API tests passed.
+- Executed the complete test suite inside Docker using `pytest-cov`.
+- Verified that all 49 tests passed successfully.
+- Measured the final total code coverage at 94%, exceeding the required 70%.
+- Captured the terminal output showing the test results and coverage report in `images/tests2.png`.
+
+---
+
+## Exercise 8 – README and Architecture
+
+### Architecture diagram
+
+- Asked AI to analyse the project structure and generate a Mermaid architecture diagram representing the actual application.
+- Asked AI to identify the main components, including the FastAPI application, processing services, FFmpeg container and communication between both containers.
+- Asked AI to explain the data flow between the API and FFmpeg services.
+- Reviewed the generated diagram against the actual implementation, including `app/main.py`, the `services/` modules, `ffmpeg/server.py` and `docker-compose.yml`.
+- Saved the final architecture diagram as `images/architecture.png`.
+
+### README documentation
+
+- Asked AI to help structure and improve the README so that someone unfamiliar with the project could understand and run the application.
+- Asked AI to generate a project overview explaining the purpose of the application and its main components.
+- Asked AI to document the project directory structure and explain how to build, start and stop the Docker services.
+- Asked AI to prepare `curl` examples for all API endpoints, including the required parameters and image uploads.
+- Reviewed the generated documentation against the actual FastAPI implementation to ensure that the endpoint paths, HTTP methods and parameters were correct.
+- Added the architecture diagram and the Exercise 8 documentation to the README while preserving the previous exercise sections.
+
+### Manual verification
+
+- Started the application from scratch using `docker compose up --build -d`.
+- Verified that both containers were running using `docker compose ps`.
+- Tested both health endpoints and confirmed communication between the API and FFmpeg containers.
+- Executed the documented `curl` examples for all seven endpoints.
+- Verified that image resizing and chroma subsampling generated the expected output files.
+- Verified that the Mini-JPEG endpoint returned its encoding metrics.
+- Verified that the JPEG vs JPEG2000 endpoint returned the compression results, including file sizes, PSNR and SSIM.
+- Confirmed that all endpoints worked successfully with the documented commands.
+
+---
+
+## Exercise 9 – AI Review of Infrastructure
+
+### Infrastructure review
+
+- Asked AI to review the API Dockerfile, FFmpeg Dockerfile and Docker Compose configuration.
+- Asked AI to identify possible improvements related to image size, container security, layer caching, secrets management and service reliability.
+- Asked AI to evaluate the suggestions and explain their advantages and disadvantages.
+- Reviewed the recommendations and decided which changes were appropriate for the project.
+
+### Implemented improvements
+
+- Modified the API Dockerfile to create and use a dedicated non-root user.
+- Added `PYTHONDONTWRITEBYTECODE` and `PYTHONUNBUFFERED` environment variables.
+- Modified the FFmpeg Dockerfile to install packages using `--no-install-recommends`.
+- Created a non-root user for the FFmpeg container.
+- Added a health check to the FFmpeg service in Docker Compose.
+- Updated the API service dependency to wait until FFmpeg reports a healthy status.
+
+### Rejected suggestions
+
+- Considered switching to Alpine-based images but rejected the suggestion due to potential compatibility issues with Python dependencies.
+- Considered removing tests from the API image but rejected it because the assignment requires executing pytest inside Docker.
+- Considered using multi-stage builds but decided they were unnecessary because the current Dockerfiles do not require a separate compilation stage.
+
+### Verification and results
+
+- Recorded the original Docker image sizes using `docker images`.
+- Rebuilt both images using `docker compose build --no-cache`.
+- Verified that both containers run using non-root users.
+- Verified that the FFmpeg health check works and that the API starts after FFmpeg becomes healthy.
+- Executed the complete test suite inside Docker and confirmed that all 49 tests passed.
+- Confirmed that code coverage remained at 94%.
+- Compared the image sizes before and after the improvements.
+
+The combined image content size decreased from 405 MB to 338 MB, representing an approximately 16.5% reduction.
+
+## Exercise 10 – AI as Attacker
+
+### Prompts used
+
+**1. Identifying potential attacks**
+
+AI was asked to review the FastAPI implementation and identify ways an attacker could break the API. The analysis focused on uploaded files, image validation, filename handling, resource consumption and concurrent requests.
+
+**2. Testing the attacks**
+
+The suggested attacks were tested against the running Docker containers. These included:
+- Uploading corrupt image files.
+- Uploading files with path traversal filenames.
+- Uploading oversized files.
+- Uploading images exceeding the configured pixel limit.
+- Sending 100 simultaneous requests to the resize endpoint.
+
+**3. Analysing and fixing the vulnerability**
+
+After identifying that the application had no explicit upload-size limit, AI was used to help implement a 10 MB limit in the shared image-loading function. The implementation was then tested manually with normal, oversized and large valid images.
+
+### Manual work and verification
+
+All suggested attacks were executed against the actual API rather than assumed to be vulnerabilities.
+
+The upload-size validation was implemented and verified manually. The complete regression test suite was also executed inside Docker after the change.
+
+Final results:
+- 49 tests passed.
+- 94% total code coverage.
+- The fix was committed as `46c9186`.
+
+The attack results and implementation details are documented in `AI_ATTACKS.md`.
