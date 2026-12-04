@@ -24,3 +24,7 @@ corrupt.txt
 # Python coverage
 .coverage
 htmlcov/
+
+# Video files
+videos/
+*.mp4
