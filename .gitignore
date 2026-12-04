@@ -14,3 +14,13 @@ __pycache__/
 
 # IDE
 .vscode/
+
+# Generated attack-test files
+large.bin
+large.jpg
+too_large.jpg
+corrupt.txt
+
+# Python coverage
+.coverage
+htmlcov/
