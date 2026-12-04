@@ -223,6 +223,10 @@ The main limitation identified was that the tested encoding quality ranges did n
 
 ---
 
+### AI-generated test validation
+
+The generated tests were reviewed and adapted to the actual API implementation before execution. No specific incorrect AI-generated test requiring a separate correction was encountered during this exercise.
+
 ## Exercise 8 – README and Architecture
 
 ### Architecture diagram
