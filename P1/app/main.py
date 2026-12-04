@@ -26,6 +26,8 @@ MAX_IMAGE_PIXELS = 100_000_000
 # Maximum uploaded file size: 10 MB.
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 
+# Maximum uploaded video size: 25 MB.
+MAX_VIDEO_UPLOAD_BYTES = 100 * 1024 * 1024
 # ---------------------------------------------------------------------
 # Input models
 # ---------------------------------------------------------------------
@@ -365,4 +367,84 @@ def battle(
         raise HTTPException(
             status_code=502,
             detail="FFmpeg returned an invalid JSON response.",
+        ) from exc
+
+# ---------------------------------------------------------------------
+# 7. Video resizing endpoint
+# ---------------------------------------------------------------------
+
+@app.post("/video/resize")
+async def resize_video_endpoint(
+    file: UploadFile = File(...),
+    width: int = Query(..., ge=2, le=3840),
+    height: int = Query(..., ge=2, le=2160),
+):
+    """Resize an uploaded video using the FFmpeg service."""
+
+    # Ensure dimensions are even for H.264 encoding.
+    if width % 2 != 0 or height % 2 != 0:
+        raise HTTPException(
+            status_code=400,
+            detail="Width and height must be even numbers.",
+        )
+
+    # Read and validate the uploaded video.
+    video_data = file.file.read(MAX_VIDEO_UPLOAD_BYTES + 1)
+
+    if not video_data:
+        raise HTTPException(
+            status_code=400,
+            detail="Uploaded video is empty.",
+        )
+
+    if len(video_data) > MAX_VIDEO_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail="Video exceeds the 25 MB upload limit.",
+        )
+
+    # Get the FFmpeg service URL.
+    ffmpeg_url = os.getenv(
+        "FFMPEG_URL",
+        "http://ffmpeg:8001",
+    )
+
+    # Forward the video to the FFmpeg service.
+    request = urllib.request.Request(
+        f"{ffmpeg_url}/video/resize?width={width}&height={height}",
+        data=video_data,
+        headers={
+            "Content-Type": file.content_type or "video/mp4",
+        },
+        method="POST",
+    )
+
+    try:
+        with urllib.request.urlopen(request, timeout=300) as response:
+            resized_video = response.read()
+
+            return Response(
+                content=resized_video,
+                media_type="video/mp4",
+                headers={
+                    "Content-Disposition":
+                        'attachment; filename="resized_video.mp4"',
+                },
+            )
+
+    except urllib.error.HTTPError as exc:
+        error_detail = exc.read().decode(
+            "utf-8",
+            errors="replace",
+        )
+
+        raise HTTPException(
+            status_code=502,
+            detail=f"FFmpeg service error: {error_detail}",
+        ) from exc
+
+    except (urllib.error.URLError, TimeoutError) as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Could not communicate with FFmpeg service: {exc}",
         ) from exc

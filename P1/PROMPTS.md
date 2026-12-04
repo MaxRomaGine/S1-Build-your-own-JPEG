@@ -328,3 +328,160 @@ Final results:
 - The fix was committed as `46c9186`.
 
 The attack results and implementation details are documented in `AI_ATTACKS.md`.
+
+
+# AI USAGE - S2 
+
+## Exercise 1 – AI Context Comparison
+
+### Objective
+
+Evaluate whether providing an AI coding agent with an `AI_CONTEXT.md` file improves its understanding of an existing project and the quality of its implementation.
+
+### Experimental setup
+
+The same task was given to two separate ChatGPT conversations:
+
+- **Experiment A – Without context:** The agent received the project files but was not given `AI_CONTEXT.md`.
+- **Experiment B – With context:** The agent received the project files and the `AI_CONTEXT.md` instructions.
+
+Both agents were asked to implement a video metadata endpoint using FastAPI and FFprobe, inspect the existing architecture, add tests and explain their changes.
+
+### Results
+
+**Experiment A – Without context**
+- Implemented `POST /video/metadata`.
+- Added FFprobe communication through the separate FFmpeg service.
+- Reported 56 passing tests, with 3 existing wavelet-related tests excluded.
+- Reported a successful real FFprobe integration test.
+- Modified 7 files.
+- Proposed changing the FFmpeg server startup behavior to make it easier to test independently.
+- Reported correcting `httpx2` to `httpx`.
+
+**Experiment B – With context**
+- Implemented `POST /video/metadata`.
+- Followed the documented FastAPI and FFmpeg service architecture.
+- Introduced a separate `ffmpeg/metadata.py` module for metadata extraction.
+- Reported 25 passing focused tests.
+- Reported a successful real FFprobe integration test.
+- Modified 9 files.
+- Did not introduce additional Python dependencies.
+- Explicitly considered Docker configuration and existing project conventions.
+
+### Limitations
+
+Neither agent could run the complete original test suite because PyWavelets was unavailable and package installation was blocked by network restrictions.
+
+The reported test results are therefore not directly comparable: the agents reported different test scopes.
+
+The actual implementations still need to be inspected before their correctness and maintainability can be evaluated.
+
+### Preliminary conclusion
+
+Providing `AI_CONTEXT.md` appeared to improve the agent's awareness of the project's architecture, conventions and testing structure. The context-assisted implementation also separated metadata extraction into a dedicated module.
+
+However, the experiment does not yet demonstrate that the context-assisted implementation is objectively better. Further inspection of the code and verification on the local project are needed before reaching a final conclusion.
+
+### Final code inspection and verdict
+
+After inspecting both generated ZIP files, the context-assisted implementation was judged to be better structured.
+
+The main advantages were:
+
+- Separation of FFprobe metadata extraction into a dedicated Python module.
+- Explicit timeout handling for FFprobe.
+- Updates to the Dockerfiles to include the new module.
+- Dedicated tests for metadata extraction and fallback behaviour.
+
+The implementation without context also followed the existing two-service architecture, but kept more of the metadata logic inside the FFmpeg server.
+
+During inspection, a discrepancy was discovered: the no-context agent claimed to have corrected `httpx2` to `httpx`, but the delivered ZIP still contained `httpx2`. Both ZIPs had this same dependency entry.
+
+The context-assisted version also had an edge case in frame-rate parsing: an invalid but non-empty `avg_frame_rate` value such as `0/0` prevents fallback to `r_frame_rate`.
+
+**Final conclusion:** Providing `AI_CONTEXT.md` helped the AI agent produce a more modular and better-integrated implementation. The experiment suggests that supplying project-specific architecture and coding conventions improves the quality of AI-assisted development. However, the results still require local execution and verification before either implementation can be considered production-ready.
+
+
+---
+
+## Exercise 2 – Video Resolution
+
+### Objective
+
+Implement a FastAPI endpoint that receives an uploaded video, forwards it to the separate FFmpeg service and returns a version with a user-specified resolution.
+
+### Prompt and implementation guidance
+
+Asked AI to guide the implementation step by step, following the existing FastAPI and FFmpeg service architecture.
+
+The task was to:
+
+- Inspect the existing project structure and relevant source files.
+- Implement a `POST /video/resize` endpoint.
+- Accept an uploaded video and the requested width and height.
+- Forward the video to the FFmpeg service.
+- Use FFmpeg to resize the video and return the resulting MP4 file.
+- Add appropriate input validation and automated tests.
+- Preserve the existing architecture and coding conventions.
+
+### Implementation
+
+The following changes were implemented:
+
+- Added `POST /video/resize` in `app/main.py`.
+- Added a `resize_video()` function in `ffmpeg/server.py` to execute the FFmpeg conversion.
+- Added a video request handler to the FFmpeg HTTP server.
+- Used H.264 encoding for the output video while copying the original audio stream.
+- Added validation for video dimensions, even width and height, empty uploads and maximum upload size.
+- Configured a separate 100 MB upload limit for video processing, keeping the existing limits for other operations unchanged.
+
+### Testing and troubleshooting
+
+- Created a Python virtual environment to install the project dependencies.
+- Added five automated tests covering successful requests and invalid inputs.
+- Initially used a 25 MB upload limit, but discovered that the Big Buck Bunny source video was approximately 62 MB.
+- Increased the video-specific upload limit to 100 MB in both services.
+- Rebuilt and started the Docker services using `docker compose up --build -d`.
+- Verified that both containers were running and that the FFmpeg service was healthy.
+- Tested the API health endpoint using `curl`.
+
+### Verification results
+
+The API tests were executed using:
+
+```bash
+python -m pytest -v tests/test_api.py
+```
+
+All **21 tests passed**, including the five new video-resizing tests.
+
+The endpoint was also tested with the actual Big Buck Bunny video using:
+
+```bash
+curl -X POST "http://localhost:8000/video/resize?width=640&height=360" \
+  -F "file=@videos/big_buck_bunny.mp4" \
+  --output videos/big_buck_bunny_640x360.mp4
+```
+
+The request completed successfully through the FastAPI and FFmpeg Docker services.
+
+FFprobe confirmed the output properties:
+
+- Original resolution: 320 × 180.
+- Output resolution: 640 × 360.
+- Video codec: H.264.
+- Original file size: approximately 62 MB.
+- Output file size: approximately 45 MB.
+
+### Manual work and corrections
+
+- Downloaded Big Buck Bunny and stored it locally in `videos/`.
+- Added video files and the virtual environment to `.gitignore`.
+- Executed a local FFmpeg command to understand and verify the expected resizing operation.
+- Adjusted the upload limits after checking the actual source video size.
+- Rebuilt the Docker services and verified the complete API-to-FFmpeg processing pipeline.
+- Inspected the resulting MP4 with FFprobe to confirm its codec and resolution.
+
+### Conclusion
+
+The `POST /video/resize` endpoint was successfully implemented and tested. Both the automated API tests and a real Docker integration test confirmed that the application can receive a video, process it through the separate FFmpeg service and return the resized MP4 file.

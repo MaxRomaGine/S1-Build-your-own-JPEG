@@ -11,7 +11,7 @@ import math
 
 # Maximum upload size: 25 MB.
 MAX_FILE_SIZE = 25 * 1024 * 1024
-
+MAX_VIDEO_FILE_SIZE = 100 * 1024 * 1024
 
 def run_ffmpeg(command):
     """Execute an FFmpeg command and report errors."""
@@ -22,6 +22,24 @@ def run_ffmpeg(command):
         check=True,
     )
 
+def resize_video(source, destination, width, height):
+    """Resize a video using FFmpeg."""
+    command = [
+        "ffmpeg",
+        "-hide_banner",
+        "-loglevel", "error",
+        "-y",
+        "-i", str(source),
+        "-vf", f"scale={width}:{height}",
+        "-c:v", "libx264",
+        "-c:a", "copy",
+        "-movflags", "+faststart",
+        str(destination),
+    ]
+
+    run_ffmpeg(command)
+
+    return destination
 
 def encode_image(source, destination, codec, quality):
     """
@@ -190,13 +208,85 @@ class FFmpegHandler(BaseHTTPRequestHandler):
         else:
             self.send_json(404, {"error": "Not found"})
 
+    def handle_video_resize(self, parsed_url):
+        """Resize an uploaded video and return the resulting MP4."""
+        try:
+            parameters = parse_qs(parsed_url.query)
+
+            width = int(parameters.get("width", ["0"])[0])
+            height = int(parameters.get("height", ["0"])[0])
+
+            if not (1 <= width <= 3840 and 1 <= height <= 2160):
+                self.send_json(
+                    400,
+                    {"error": "Invalid video dimensions."},
+                )
+                return
+
+            if width % 2 != 0 or height % 2 != 0:
+                self.send_json(
+                    400,
+                    {"error": "Width and height must be even numbers."},
+                )
+                return
+
+            content_length = int(self.headers.get("Content-Length", 0))
+
+            if content_length <= 0 or content_length > MAX_VIDEO_FILE_SIZE:
+                self.send_json(
+                    400,
+                    {"error": "Invalid or oversized video."},
+                )
+                return
+
+            video_data = self.rfile.read(content_length)
+
+            with tempfile.TemporaryDirectory() as temp_dir:
+                folder = Path(temp_dir)
+
+                input_file = folder / "input.mp4"
+                output_file = folder / "resized.mp4"
+
+                input_file.write_bytes(video_data)
+
+                resize_video(
+                    input_file,
+                    output_file,
+                    width,
+                    height,
+                )
+
+                output_data = output_file.read_bytes()
+
+            self.send_response(200)
+            self.send_header("Content-Type", "video/mp4")
+            self.send_header("Content-Length", str(len(output_data)))
+            self.send_header(
+                "Content-Disposition",
+                'attachment; filename="resized_video.mp4"',
+            )
+            self.end_headers()
+            self.wfile.write(output_data)
+
+        except ValueError:
+            self.send_json(400, {"error": "Width and height must be integers."})
+
+        except subprocess.CalledProcessError:
+            self.send_json(400, {"error": "FFmpeg could not process the video."})
+
+        except Exception:
+            self.send_json(500, {"error": "Video resizing failed."})
+
     def do_POST(self):
         parsed_url = urlparse(self.path)
+
+        if parsed_url.path == "/video/resize":
+            self.handle_video_resize(parsed_url)
+            return
 
         if parsed_url.path != "/battle":
             self.send_json(404, {"error": "Not found"})
             return
-
         try:
             parameters = parse_qs(parsed_url.query)
 

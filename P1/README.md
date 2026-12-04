@@ -94,6 +94,7 @@ The application exposes the following endpoints.
 | POST | `/image/chroma` | Applies JPEG chroma subsampling. |
 | POST | `/jpeg/encode` | Executes the Mini-JPEG encoding pipeline. |
 | POST | `/battle` | Compares JPEG and JPEG2000 compression. |
+| POST | `/video/resize` | Resizes an uploaded video using FFmpeg. |
 
 ### 1. API Health Check
 
@@ -734,3 +735,123 @@ Results:
 - `app/main.py` coverage: 88%.
 
 A detailed record of the attacks, results and fix is available in [AI_ATTACKS.md](AI_ATTACKS.md).
+
+--
+
+# S2 – MPEG-4 Lab
+
+This project extends the original JPEG processing service developed in P1 with video and audio processing capabilities using FFmpeg and FFprobe.
+
+The S2 lab explores different aspects of the MPEG-4 format, including:
+
+- Video resolution and chroma subsampling.
+- Video metadata extraction using FFprobe.
+- MP4 containers and multiple audio tracks.
+- Video tracks and stream inspection.
+- Macroblocks and motion vectors.
+- YUV histograms.
+- GOP structure and frame types (I, P and B frames).
+- AI-assisted development and evaluation.
+
+### Architecture
+
+The project maintains its existing two-service architecture:
+
+- **FastAPI service:** Handles HTTP requests, uploads, validation and API responses.
+- **FFmpeg service:** Executes FFmpeg and FFprobe commands for multimedia processing.
+
+The services communicate through HTTP using Docker Compose.
+
+### AI-assisted development
+
+An `AI_CONTEXT.md` file documents the project's architecture, coding conventions, testing practices and development guidelines.
+
+As part of Exercise 1, two AI-assisted implementations were compared: one developed without project context and another provided with `AI_CONTEXT.md`.
+
+The experiment and code inspection results are documented in `PROMPTS.md`.
+
+### Project status
+
+S2 exercises are being implemented incrementally. Each exercise includes its implementation, relevant tests and verification evidence.
+
+
+---
+
+## S2 Exercise 2 – Video Resolution
+
+In this exercise, a video-resizing endpoint was implemented using FastAPI and the separate FFmpeg service.
+
+The endpoint receives an uploaded video and the desired output dimensions. FastAPI forwards the video to the FFmpeg container, which performs the conversion and returns the resulting MP4 file.
+
+### Implemented endpoint
+
+`POST /video/resize?width=<width>&height=<height>`
+
+**Input:**
+- `file`: Uploaded video.
+- `width`: Desired output width.
+- `height`: Desired output height.
+
+**Output:**
+
+An MP4 video resized to the requested dimensions.
+
+The implementation uses H.264 encoding for the video stream and copies the original audio stream without re-encoding it.
+
+### Validation
+
+The endpoint validates:
+
+- Video dimensions must be within the supported range.
+- Width and height must be even numbers.
+- Empty video uploads are rejected.
+- Video uploads are limited to 100 MB.
+
+The video-specific upload limit is separate from the existing image upload limits.
+
+### Testing
+
+The endpoint was tested using the Big Buck Bunny video.
+
+The Docker services were started using:
+
+```bash
+docker compose up --build -d
+```
+
+The endpoint was tested using:
+
+```bash
+curl -X POST "http://localhost:8000/video/resize?width=640&height=360" \
+  -F "file=@videos/big_buck_bunny.mp4" \
+  --output videos/big_buck_bunny_640x360.mp4
+```
+
+The resulting video was inspected using FFprobe:
+
+```bash
+ffprobe -v error -select_streams v:0 \
+  -show_entries stream=codec_name,width,height \
+  -of default=noprint_wrappers=1 \
+  videos/big_buck_bunny_640x360.mp4
+```
+
+### Results
+
+The original Big Buck Bunny video had a resolution of 320 × 180 pixels and a file size of approximately 62 MB.
+
+The endpoint successfully generated a resized MP4 file with the following properties:
+
+| Property | Result |
+|---|---|
+| Video codec | H.264 |
+| Original resolution | 320 × 180 |
+| Output resolution | 640 × 360 |
+| Original size | Approximately 62 MB |
+| Output size | Approximately 45 MB |
+
+The automated API test suite also passed all 21 tests, including the five tests added for video resizing.
+
+### Conclusion
+
+The `/video/resize` endpoint was successfully implemented and verified. The test confirmed that FastAPI communicates correctly with the separate FFmpeg container and returns a valid MP4 video with the requested resolution.
