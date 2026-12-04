@@ -1,0 +1,32 @@
+
+name: P1 Tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    name: Run Docker Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build Docker services
+        working-directory: P1
+        run: docker compose build
+
+      - name: Run tests with coverage
+        working-directory: P1
+        run: |
+          docker compose run --rm api pytest \
+            --cov=app \
+            --cov=services \
+            --cov-report=term-missing
+
+      - name: Stop Docker services
+        if: always()
+        working-directory: P1
+        run: docker compose down --remove-orphans
