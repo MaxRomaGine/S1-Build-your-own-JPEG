@@ -43,7 +43,9 @@ P1/
 ├── docker-compose.yml
 ├── requirements.txt
 ├── README.md
-└── PROMPTS.md
+├── PROMPTS.md
+├── AI_REVIEW.md
+└── AI_ATTACKS.md
 ```
 
 ## Running the Project
@@ -242,20 +244,21 @@ The application was successfully tested inside the Docker container. The `/healt
 ![Health endpoint response](images/health-check.png)
 
 ---
-
 ## Exercise 2 – FFmpeg Docker Container
 
 In this exercise, a Docker container was created to run FFmpeg, a multimedia processing tool.
 
-The container uses the `linuxserver/ffmpeg:latest` image as its base image.
+The container uses `python:3.12-slim` as its base image and installs FFmpeg using the system package manager.
 
 ### Dockerfile
 
-The Dockerfile is located in `ffmpeg/Dockerfile` and contains:
+The Dockerfile is located in `ffmpeg/Dockerfile` and uses:
 
 ```dockerfile
-FROM linuxserver/ffmpeg:latest
+FROM python:3.12-slim
 ```
+
+FFmpeg is installed using APT, avoiding unnecessary recommended packages and removing the package lists afterwards to reduce image size.
 
 ### Building the image
 
@@ -267,21 +270,19 @@ docker build -t ffmpeg-container ./ffmpeg
 
 ### Testing FFmpeg
 
-To verify that FFmpeg is correctly installed and running inside the container:
+To verify that FFmpeg is installed and available inside the container:
 
 ```bash
-docker run ffmpeg-container -version
+docker run ffmpeg-container ffmpeg -version
 ```
 
-The command successfully returned the FFmpeg version, build configuration and associated multimedia libraries.
+The command successfully returned the FFmpeg version and build configuration.
 
 ### Results
 
-FFmpeg was successfully executed inside the Docker container, returning version information and exiting with code 0.
+FFmpeg was successfully executed inside the Docker container.
 
 ![FFmpeg version running inside Docker](images/ffmpeg-version.png)
-
----
 
 ## Exercise 3 – Migration of S1
 
@@ -609,6 +610,13 @@ The final test run confirmed that all 49 tests passed and that the project achie
 
 The automated test suite successfully verifies the API endpoints and the migrated S1 functionality. The tests run inside Docker Compose, and the final coverage of 94% exceeds the required 70% threshold.
 
+### AI-generated test validation
+
+AI was used to help generate additional tests for the `/battle` endpoint. The generated tests were reviewed and adapted to the actual API implementation before execution.
+
+All 49 tests passed, achieving 94% total code coverage.
+
+No specific incorrect AI-generated test requiring a separate correction was encountered during this exercise.
 
 ## Exercise 8 – README and Architecture
 
@@ -700,6 +708,8 @@ The following scenarios were tested:
 ### Security improvement
 
 The missing upload-size validation was addressed by introducing a maximum upload size of 10 MB in the shared image-loading function.
+
+The size check is performed in the shared image-loading function before image decoding. It limits the amount of uploaded file data read for processing, although it does not impose a complete network-level HTTP request-body limit.
 
 Files exceeding this limit are now rejected with HTTP 413 (Payload Too Large).
 
