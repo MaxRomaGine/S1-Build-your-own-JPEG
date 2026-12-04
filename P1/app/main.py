@@ -3,9 +3,10 @@ import math
 import os
 import urllib.request
 import urllib.error
+import json
 
 import numpy as np
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, UploadFile, Query
 from fastapi.responses import Response
 from PIL import Image, UnidentifiedImageError
 from PIL.Image import DecompressionBombError
@@ -22,6 +23,8 @@ translator = ColorTranslator()
 # Maximum number of pixels allowed in an uploaded image.
 MAX_IMAGE_PIXELS = 100_000_000
 
+# Maximum uploaded file size: 10 MB.
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 
 # ---------------------------------------------------------------------
 # Input models
@@ -40,11 +43,21 @@ class RGBInput(BaseModel):
 def load_image(file: UploadFile) -> Image.Image:
     """
     Load and validate an uploaded image.
-
-    Returns a fully loaded PIL Image so the file can be safely
-    processed after loading.
     """
     try:
+        # Check the uploaded file size before decoding it.
+        file.file.seek(0)
+        file_data = file.file.read(MAX_UPLOAD_BYTES + 1)
+
+        if len(file_data) > MAX_UPLOAD_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail="Uploaded file is too large. Maximum size is 10 MB.",
+            )
+
+        # Reset the file pointer so Pillow can read the image.
+        file.file.seek(0)
+
         image = Image.open(file.file)
 
         width, height = image.size
@@ -73,7 +86,7 @@ def load_image(file: UploadFile) -> Image.Image:
             status_code=400,
             detail="Could not load image.",
         ) from exc
-
+    
 # ---------------------------------------------------------------------
 # FFmpeg container communication
 # ---------------------------------------------------------------------
@@ -277,3 +290,79 @@ async def jpeg_encode(
         "width": int(pixels.shape[1]),
         "height": int(pixels.shape[0]),
     }
+
+
+# ---------------------------------------------------------------------
+# 6. JPEG vs JPEG2000 battle endpoint
+# ---------------------------------------------------------------------
+
+@app.post("/battle")
+def battle(
+    file: UploadFile = File(...),
+    target_size: int = Query(..., gt=0),
+):
+    """
+    Compare JPEG and JPEG2000 compression for an uploaded image.
+
+    The image is validated by FastAPI and then forwarded
+    to the FFmpeg container for processing.
+    """
+
+    # 1. Validate the uploaded image.
+    load_image(file)
+
+    # 2. Read the original image bytes.
+    file.file.seek(0)
+    image_data = file.file.read()
+
+    # 3. Get the FFmpeg service URL.
+    ffmpeg_url = os.getenv(
+        "FFMPEG_URL",
+        "http://ffmpeg:8001",
+    )
+
+    # 4. Build the request to FFmpeg.
+    request = urllib.request.Request(
+        f"{ffmpeg_url}/battle?target_size={target_size}",
+        data=image_data,
+        headers={
+            "Content-Type": file.content_type or "application/octet-stream",
+        },
+        method="POST",
+    )
+
+    # 5. Send the image and receive the comparison.
+    try:
+        with urllib.request.urlopen(
+            request,
+            timeout=120,
+        ) as response:
+
+            result = json.loads(
+                response.read().decode("utf-8")
+            )
+
+            return result
+
+    except urllib.error.HTTPError as exc:
+        error_detail = exc.read().decode(
+            "utf-8",
+            errors="replace",
+        )
+
+        raise HTTPException(
+            status_code=502,
+            detail=f"FFmpeg service error: {error_detail}",
+        ) from exc
+
+    except (urllib.error.URLError, TimeoutError) as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Could not communicate with FFmpeg service: {exc}",
+        ) from exc
+
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise HTTPException(
+            status_code=502,
+            detail="FFmpeg returned an invalid JSON response.",
+        ) from exc
