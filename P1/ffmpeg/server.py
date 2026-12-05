@@ -41,6 +41,32 @@ def resize_video(source, destination, width, height):
 
     return destination
 
+def change_video_chroma(source, destination, subsampling):
+    """Change the chroma subsampling of a video using FFmpeg."""
+
+    pixel_formats = {
+        "444": "yuv444p",
+        "422": "yuv422p",
+        "420": "yuv420p",
+    }
+
+    command = [
+        "ffmpeg",
+        "-hide_banner",
+        "-loglevel", "error",
+        "-y",
+        "-i", str(source),
+        "-c:v", "libx264",
+        "-pix_fmt", pixel_formats[subsampling],
+        "-c:a", "copy",
+        "-movflags", "+faststart",
+        str(destination),
+    ]
+
+    run_ffmpeg(command)
+
+    return destination
+
 def encode_image(source, destination, codec, quality):
     """
     Encode an image using the requested codec and quality.
@@ -277,6 +303,67 @@ class FFmpegHandler(BaseHTTPRequestHandler):
         except Exception:
             self.send_json(500, {"error": "Video resizing failed."})
 
+    def handle_video_chroma(self, parsed_url):
+        """Change the chroma subsampling of an uploaded video."""
+        try:
+            parameters = parse_qs(parsed_url.query)
+            subsampling = parameters.get("subsampling", [""])[0]
+
+            if subsampling not in ("444", "422", "420"):
+                self.send_json(
+                    400,
+                    {"error": "Subsampling must be 444, 422 or 420."},
+                )
+                return
+
+            content_length = int(self.headers.get("Content-Length", 0))
+
+            if content_length <= 0 or content_length > MAX_VIDEO_FILE_SIZE:
+                self.send_json(
+                    400,
+                    {"error": "Invalid or oversized video."},
+                )
+                return
+
+            video_data = self.rfile.read(content_length)
+
+            with tempfile.TemporaryDirectory() as temp_dir:
+                folder = Path(temp_dir)
+                input_file = folder / "input.mp4"
+                output_file = folder / f"chroma_{subsampling}.mp4"
+
+                input_file.write_bytes(video_data)
+
+                change_video_chroma(
+                    input_file,
+                    output_file,
+                    subsampling,
+                )
+
+                output_data = output_file.read_bytes()
+
+            self.send_response(200)
+            self.send_header("Content-Type", "video/mp4")
+            self.send_header("Content-Length", str(len(output_data)))
+            self.send_header(
+                "Content-Disposition",
+                f'attachment; filename="video_{subsampling}.mp4"',
+            )
+            self.end_headers()
+            self.wfile.write(output_data)
+
+        except subprocess.CalledProcessError:
+            self.send_json(
+                400,
+                {"error": "FFmpeg could not process the video."},
+            )
+
+        except Exception:
+            self.send_json(
+                500,
+                {"error": "Video chroma conversion failed."},
+            )
+        
     def do_POST(self):
         parsed_url = urlparse(self.path)
 
@@ -284,9 +371,14 @@ class FFmpegHandler(BaseHTTPRequestHandler):
             self.handle_video_resize(parsed_url)
             return
 
+        if parsed_url.path == "/video/chroma":
+            self.handle_video_chroma(parsed_url)
+            return
+
         if parsed_url.path != "/battle":
             self.send_json(404, {"error": "Not found"})
             return
+        
         try:
             parameters = parse_qs(parsed_url.query)
 

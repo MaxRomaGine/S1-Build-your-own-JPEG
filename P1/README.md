@@ -95,6 +95,7 @@ The application exposes the following endpoints.
 | POST | `/jpeg/encode` | Executes the Mini-JPEG encoding pipeline. |
 | POST | `/battle` | Compares JPEG and JPEG2000 compression. |
 | POST | `/video/resize` | Resizes an uploaded video using FFmpeg. |
+| POST | `/video/chroma` | Changes the chroma subsampling of an uploaded video (4:4:4, 4:2:2 or 4:2:0). |
 
 ### 1. API Health Check
 
@@ -777,7 +778,7 @@ S2 exercises are being implemented incrementally. Each exercise includes its imp
 
 ---
 
-## S2 Exercise 2 – Video Resolution
+## Exercise 2 – Video Resolution
 
 In this exercise, a video-resizing endpoint was implemented using FastAPI and the separate FFmpeg service.
 
@@ -855,3 +856,66 @@ The automated API test suite also passed all 21 tests, including the five tests 
 ### Conclusion
 
 The `/video/resize` endpoint was successfully implemented and verified. The test confirmed that FastAPI communicates correctly with the separate FFmpeg container and returns a valid MP4 video with the requested resolution.
+
+---
+
+## Exercise 3 – Video Chroma Subsampling
+
+This exercise implements an endpoint to change the chroma subsampling of an uploaded video using FFmpeg.
+
+### Implemented endpoint
+
+`POST /video/chroma?subsampling=<format>`
+
+**Input:**
+- `file`: Uploaded video.
+- `subsampling`: Requested chroma format (`444`, `422` or `420`).
+
+**Output:**
+
+An MP4 video encoded using the requested chroma subsampling format.
+
+The implementation uses H.264 encoding and copies the original audio stream.
+
+### Supported formats
+
+| Chroma subsampling | FFmpeg pixel format |
+|---|---|
+| 4:4:4 | `yuv444p` |
+| 4:2:2 | `yuv422p` |
+| 4:2:0 | `yuv420p` |
+
+### Testing
+
+The endpoint was tested using the Big Buck Bunny video through the Docker services.
+
+All three conversions completed successfully. FFprobe was used to verify the resulting pixel formats, codec and resolution.
+
+### Experimental results
+
+The following file sizes were measured:
+
+| Chroma subsampling | Pixel format | File size |
+|---|---|---:|
+| 4:2:0 | `yuv420p` | 25,794,144 bytes |
+| 4:2:2 | `yuv422p` | 27,157,336 bytes |
+| 4:4:4 | `yuv444p` | 25,754,577 bytes |
+
+The 4:2:2 output produced the largest file in this experiment. The 4:4:4 output was slightly smaller than the 4:2:0 output.
+
+These results were obtained using the same source video and H.264 encoding settings. Compressed file sizes do not necessarily follow the expected ordering of uncompressed chroma data sizes, since encoding and compression also influence the final result.
+
+### Automated tests
+
+Five API tests were added to cover:
+- Successful chroma conversion.
+- Support for all three formats.
+- Rejection of unsupported formats.
+- Empty video uploads.
+- Oversized video uploads.
+
+The complete test suite passed **59 tests**.
+
+### Conclusion
+
+The `/video/chroma` endpoint was successfully implemented and tested. All three chroma formats were generated and verified using FFprobe, and their resulting file sizes were measured for comparison.

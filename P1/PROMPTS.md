@@ -485,3 +485,68 @@ FFprobe confirmed the output properties:
 ### Conclusion
 
 The `POST /video/resize` endpoint was successfully implemented and tested. Both the automated API tests and a real Docker integration test confirmed that the application can receive a video, process it through the separate FFmpeg service and return the resized MP4 file.
+
+---
+
+## Exercise 3 – Video Chroma Subsampling
+
+### Objective
+
+Implement an endpoint to change the chroma subsampling of an uploaded video using FFmpeg. The endpoint must support 4:4:4, 4:2:2 and 4:2:0, allowing their resulting file sizes to be compared.
+
+### AI assistance
+
+AI was used to help implement the feature following the existing project architecture and conventions.
+
+The implementation was divided into three parts:
+
+1. **FFmpeg service (`ffmpeg/server.py`)**
+   - Added `change_video_chroma()` to encode the video using the requested pixel format.
+   - Added `handle_video_chroma()` to receive and process uploaded videos.
+   - Registered the `/video/chroma` route.
+
+2. **FastAPI service (`app/main.py`)**
+   - Added `POST /video/chroma`.
+   - Added validation for supported formats, empty files and the 100 MB upload limit.
+   - Forwarded the video to the FFmpeg service and returned the processed MP4.
+
+3. **Automated tests (`tests/test_api.py`)**
+   - Added five tests covering successful conversion, all supported formats, invalid formats, empty uploads and oversized uploads.
+
+### Implementation details
+
+The three supported formats map to these FFmpeg pixel formats:
+
+| Subsampling | Pixel format |
+|---|---|
+| 4:4:4 | `yuv444p` |
+| 4:2:2 | `yuv422p` |
+| 4:2:0 | `yuv420p` |
+
+The video is encoded using H.264, while the original audio stream is copied without re-encoding.
+
+### Testing and verification
+
+- All five new API tests passed.
+- The complete project test suite passed: **59 tests**.
+- Rebuilt and tested both Docker services.
+- Processed the Big Buck Bunny video using all three chroma formats.
+- Used FFprobe to verify the resulting pixel formats.
+
+### Experimental results
+
+| Subsampling | Output size |
+|---|---:|
+| 4:2:0 | 25,794,144 bytes |
+| 4:2:2 | 27,157,336 bytes |
+| 4:4:4 | 25,754,577 bytes |
+
+The 4:2:2 version was the largest, while the 4:4:4 version was slightly smaller than the 4:2:0 version. This demonstrates that compressed output sizes do not necessarily follow the theoretical ordering of raw chroma data sizes.
+
+### Troubleshooting
+
+During integration testing, the FFmpeg route initially returned 404 errors because its route check was placed after the general unknown-route check. Moving the `/video/chroma` dispatch before that check resolved the issue.
+
+### Result
+
+Exercise 3 was successfully implemented, tested and verified using Docker, FFmpeg and FFprobe.
