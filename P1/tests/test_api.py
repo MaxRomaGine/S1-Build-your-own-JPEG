@@ -625,3 +625,93 @@ def test_video_info_handles_ffmpeg_error(monkeypatch):
 
     assert response.status_code == 502
     assert "FFmpeg service error" in response.json()["detail"]
+
+# ---------------------------------------------------------------------
+# Video container
+# ---------------------------------------------------------------------
+
+def test_video_container_success(monkeypatch):
+    """Test successful creation of a video with three audio tracks."""
+
+    expected_video = b"video with three audio tracks"
+
+    def mock_urlopen(request, timeout):
+        assert request.full_url.endswith("/video/container")
+        assert request.method == "POST"
+        assert request.data == b"original mp4 content"
+        assert timeout == 300
+
+        return BytesIO(expected_video)
+
+    monkeypatch.setattr(
+        "app.main.urllib.request.urlopen",
+        mock_urlopen,
+    )
+
+    response = client.post(
+        "/video/container",
+        files={
+            "file": ("video.mp4", b"original mp4 content", "video/mp4"),
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.content == expected_video
+    assert response.headers["content-type"] == "video/mp4"
+    assert "bbb_20s.mp4" in response.headers["content-disposition"]
+
+
+def test_video_container_rejects_empty_file():
+    response = client.post(
+        "/video/container",
+        files={
+            "file": ("video.mp4", b"", "video/mp4"),
+        },
+    )
+
+    assert response.status_code == 400
+
+
+def test_video_container_rejects_oversized_file():
+    from app.main import MAX_VIDEO_UPLOAD_BYTES
+
+    response = client.post(
+        "/video/container",
+        files={
+            "file": (
+                "video.mp4",
+                b"x" * (MAX_VIDEO_UPLOAD_BYTES + 1),
+                "video/mp4",
+            ),
+        },
+    )
+
+    assert response.status_code == 413
+
+
+def test_video_container_handles_ffmpeg_error(monkeypatch):
+    import urllib.error
+
+    def mock_urlopen(request, timeout):
+        raise urllib.error.HTTPError(
+            request.full_url,
+            500,
+            "FFmpeg error",
+            {},
+            None,
+        )
+
+    monkeypatch.setattr(
+        "app.main.urllib.request.urlopen",
+        mock_urlopen,
+    )
+
+    response = client.post(
+        "/video/container",
+        files={
+            "file": ("video.mp4", b"video content", "video/mp4"),
+        },
+    )
+
+    assert response.status_code == 502
+    assert "FFmpeg service error" in response.json()["detail"]

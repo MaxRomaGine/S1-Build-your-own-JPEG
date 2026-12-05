@@ -128,6 +128,55 @@ def get_video_metadata(source):
     }
 
 
+def create_video_container(source, destination):
+    """Create a 20-second MP4 with three audio versions."""
+
+    command = [
+        "ffmpeg",
+        "-hide_banner",
+        "-loglevel", "error",
+        "-y",
+        "-i", str(source),
+
+        # Video stream
+        "-map", "0:v:0",
+        "-c:v", "libx264",
+        "-preset", "medium",
+        "-crf", "23",
+        "-pix_fmt", "yuv420p",
+
+        # Map the original audio three times
+        "-map", "0:a:0",
+        "-map", "0:a:0",
+        "-map", "0:a:0",
+
+        # Audio track 1: AAC mono
+        "-c:a:0", "aac",
+        "-ac:a:0", "1",
+        "-b:a:0", "96k",
+
+        # Audio track 2: MP3 stereo
+        "-c:a:1", "libmp3lame",
+        "-ac:a:1", "2",
+        "-b:a:1", "96k",
+
+        # Audio track 3: AC3 stereo
+        "-c:a:2", "ac3",
+        "-ac:a:2", "2",
+        "-b:a:2", "192k",
+
+        # Limit the complete output to 20 seconds
+        "-t", "20",
+
+        "-movflags", "+faststart",
+        str(destination),
+    ]
+
+    run_ffmpeg(command)
+
+    return destination
+
+
 def encode_image(source, destination, codec, quality):
     """
     Encode an image using the requested codec and quality.
@@ -462,6 +511,53 @@ class FFmpegHandler(BaseHTTPRequestHandler):
                 {"error": "Video metadata extraction failed."},
             )
 
+    def handle_video_container(self, parsed_url):
+        """Create a 20-second MP4 containing three audio tracks."""
+        try:
+            content_length = int(self.headers.get("Content-Length", 0))
+
+            if content_length <= 0 or content_length > MAX_VIDEO_FILE_SIZE:
+                self.send_json(
+                    400,
+                    {"error": "Invalid or oversized video."},
+                )
+                return
+
+            video_data = self.rfile.read(content_length)
+
+            with tempfile.TemporaryDirectory() as temp_dir:
+                folder = Path(temp_dir)
+                input_file = folder / "input.mp4"
+                output_file = folder / "bbb_20s.mp4"
+
+                input_file.write_bytes(video_data)
+
+                create_video_container(input_file, output_file)
+
+                output_data = output_file.read_bytes()
+
+            self.send_response(200)
+            self.send_header("Content-Type", "video/mp4")
+            self.send_header("Content-Length", str(len(output_data)))
+            self.send_header(
+                "Content-Disposition",
+                'attachment; filename="bbb_20s.mp4"',
+            )
+            self.end_headers()
+            self.wfile.write(output_data)
+
+        except subprocess.CalledProcessError:
+            self.send_json(
+                400,
+                {"error": "FFmpeg could not create the video container."},
+            )
+
+        except Exception:
+            self.send_json(
+                500,
+                {"error": "Video container creation failed."},
+            )
+
     def do_POST(self):
         parsed_url = urlparse(self.path)
 
@@ -477,6 +573,10 @@ class FFmpegHandler(BaseHTTPRequestHandler):
             self.handle_video_info(parsed_url)
             return
         
+        if parsed_url.path == "/video/container":
+            self.handle_video_container(parsed_url)
+            return
+
         if parsed_url.path != "/battle":
             self.send_json(404, {"error": "Not found"})
             return

@@ -986,3 +986,72 @@ The complete project test suite passed: **63 tests**.
 ### Conclusion
 
 The `/video/info` endpoint was successfully implemented using FFprobe and integrated into the existing FastAPI and FFmpeg architecture.
+
+---
+
+## Exercise 5 – Video Container with Multiple Audio Tracks
+
+This exercise implements an endpoint to create a 20-second MP4 video containing three different audio tracks.
+
+### Implemented endpoint
+
+`POST /video/container`
+
+**Input:**
+- `file`: Uploaded video (MP4).
+
+**Output:**
+
+A single MP4 file (`bbb_20s.mp4`) containing one video stream and three audio streams.
+
+| Stream | Codec | Channels | Bitrate |
+|---|---|---|---|
+| Video | H.264 | — | 175 kbps |
+| Audio 1 | AAC | Mono | 96 kbps |
+| Audio 2 | MP3 | Stereo | 96 kbps |
+| Audio 3 | AC3 | Stereo | 192 kbps |
+
+### Implementation
+
+The FastAPI service receives the uploaded video and forwards it to the FFmpeg service.
+
+The FFmpeg service uses FFmpeg to:
+- Cut the video to 20 seconds.
+- Encode the video using H.264.
+- Generate an AAC mono audio track.
+- Generate an MP3 stereo audio track at a lower bitrate.
+- Generate an AC3 stereo audio track.
+- Package all four streams into a single MP4 container.
+
+The endpoint validates empty uploads and enforces the 100 MB upload limit.
+
+### Experimental results
+
+The endpoint was tested using the original Big Buck Bunny video.
+
+The resulting file, `bbb_20s.mp4`, was inspected using FFprobe.
+
+| Property | Result |
+|---|---|
+| Duration | 20.016 seconds |
+| Number of streams | 4 |
+| Video codec | H.264 |
+| AAC audio | Mono, 96 kbps |
+| MP3 audio | Stereo, 96 kbps |
+| AC3 audio | Stereo, 192 kbps |
+
+### Automated tests and verification
+
+Four API tests were added to cover:
+- Successful video container creation.
+- Empty video uploads.
+- Oversized video uploads.
+- Errors returned by the FFmpeg service.
+
+The endpoint was tested through Docker using the actual Big Buck Bunny video. FFprobe confirmed the presence of all four streams with the expected codecs, channel configurations and bitrates.
+
+The complete project test suite passed: **67 tests**.
+
+### Conclusion
+
+The `/video/container` endpoint was successfully implemented using FFmpeg. The final MP4 contains one H.264 video stream and three audio streams encoded in AAC, MP3 and AC3.

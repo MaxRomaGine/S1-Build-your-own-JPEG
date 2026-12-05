@@ -578,3 +578,71 @@ async def video_info_endpoint(
             status_code=502,
             detail=f"Could not communicate with FFmpeg service: {exc}",
         ) from exc
+
+# ---------------------------------------------------------------------
+# 10. Video container endpoint
+# ---------------------------------------------------------------------
+
+@app.post("/video/container")
+async def video_container_endpoint(
+    file: UploadFile = File(...),
+):
+    """Create a 20-second MP4 with three audio tracks."""
+
+    video_data = file.file.read(MAX_VIDEO_UPLOAD_BYTES + 1)
+
+    if not video_data:
+        raise HTTPException(
+            status_code=400,
+            detail="Uploaded video is empty.",
+        )
+
+    if len(video_data) > MAX_VIDEO_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail="Video exceeds the 100 MB upload limit.",
+        )
+
+    ffmpeg_url = os.getenv(
+        "FFMPEG_URL",
+        "http://ffmpeg:8001",
+    )
+
+    request = urllib.request.Request(
+        f"{ffmpeg_url}/video/container",
+        data=video_data,
+        headers={
+            "Content-Type": file.content_type or "video/mp4",
+        },
+        method="POST",
+    )
+
+    try:
+        with urllib.request.urlopen(request, timeout=300) as response:
+            output_data = response.read()
+
+            return Response(
+                content=output_data,
+                media_type="video/mp4",
+                headers={
+                    "Content-Disposition":
+                        'attachment; filename="bbb_20s.mp4"',
+                },
+            )
+
+    except urllib.error.HTTPError as exc:
+        error_detail = exc.read().decode(
+            "utf-8",
+            errors="replace",
+        )
+
+        raise HTTPException(
+            status_code=502,
+            detail=f"FFmpeg service error: {error_detail}",
+        ) from exc
+
+    except (urllib.error.URLError, TimeoutError) as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Could not communicate with FFmpeg service: {exc}",
+        ) from exc

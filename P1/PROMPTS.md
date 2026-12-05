@@ -610,3 +610,70 @@ The original Big Buck Bunny video produced the following metadata:
 ### Conclusion
 
 Exercise 4 was successfully implemented and tested. The endpoint returns technical video metadata as JSON using FFprobe, following the existing two-service architecture.
+
+---
+
+## Exercise 5 – Video Container with Multiple Audio Tracks
+
+### Objective
+
+Create a 20-second version of Big Buck Bunny and package one video stream and three audio tracks into a single MP4 container using FFmpeg.
+
+The required audio formats are AAC mono, MP3 stereo with a lower bitrate, and AC3.
+
+### AI assistance
+
+AI was used to help implement the feature following the existing FastAPI and FFmpeg service architecture.
+
+**Prompt used:**
+
+"Implement an endpoint that receives an uploaded video, cuts it to 20 seconds, exports its audio in three formats (AAC mono, MP3 stereo at a lower bitrate, and AC3), and packages the video and all three audio tracks into a single MP4 file using FFmpeg. Follow the existing project architecture and coding conventions. Add appropriate tests."
+
+The implementation was divided into three parts:
+
+1. **FFmpeg service (`ffmpeg/server.py`)**
+   - Added `create_video_container()` to execute FFmpeg.
+   - Encoded the video using H.264.
+   - Generated an AAC mono audio track at 96 kbps.
+   - Generated an MP3 stereo audio track at 96 kbps.
+   - Generated an AC3 stereo audio track at 192 kbps.
+   - Limited the output duration to 20 seconds.
+   - Added `handle_video_container()` to receive uploaded videos and return the resulting MP4.
+   - Registered the `/video/container` route.
+
+2. **FastAPI service (`app/main.py`)**
+   - Added `POST /video/container`.
+   - Validated empty and oversized uploads.
+   - Forwarded the video to the FFmpeg service.
+   - Returned the generated MP4 file as a response.
+
+3. **Automated tests (`tests/test_api.py`)**
+   - Added four tests covering successful container creation, empty uploads, oversized uploads and FFmpeg service errors.
+
+### Testing and verification
+
+- All four new API tests passed.
+- The complete project test suite passed: **67 tests**.
+- Docker images were rebuilt successfully.
+- Both services started successfully, with the FFmpeg service reporting healthy.
+- Processed the actual Big Buck Bunny video through the endpoint.
+- Used FFprobe to inspect the resulting MP4 and verify all four streams.
+
+### Experimental results
+
+The generated file was `bbb_20s.mp4`.
+
+FFprobe confirmed the following:
+
+| Stream | Codec | Channels | Bitrate |
+|---|---|---|---|
+| Video | H.264 | — | 175,214 bit/s |
+| Audio 1 | AAC | 1 (mono) | 96,287 bit/s |
+| Audio 2 | MP3 | 2 (stereo) | 96,004 bit/s |
+| Audio 3 | AC3 | 2 (stereo) | 192,000 bit/s |
+
+The final container duration was **20.016 seconds** and contained exactly four streams.
+
+### Conclusion
+
+Exercise 5 was successfully implemented, tested and verified using Docker, FFmpeg and FFprobe. The resulting MP4 contains one H.264 video stream and three audio streams encoded in AAC, MP3 and AC3.
