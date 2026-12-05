@@ -7,6 +7,7 @@ import json
 import tempfile
 import re
 import math
+from fractions import Fraction
 
 
 # Maximum upload size: 25 MB.
@@ -66,6 +67,66 @@ def change_video_chroma(source, destination, subsampling):
     run_ffmpeg(command)
 
     return destination
+
+
+def get_video_metadata(source):
+    """Extract technical video metadata using ffprobe."""
+
+    command = [
+        "ffprobe",
+        "-v", "error",
+        "-select_streams", "v:0",
+        "-show_entries",
+        "stream=codec_name,profile,width,height,bit_rate,"
+        "avg_frame_rate,r_frame_rate,pix_fmt:"
+        "format=duration,bit_rate",
+        "-of", "json",
+        str(source),
+    ]
+
+    result = subprocess.run(
+        command,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+    probe_data = json.loads(result.stdout)
+
+    streams = probe_data.get("streams", [])
+
+    if not streams:
+        raise ValueError("No video stream found.")
+
+    stream = streams[0]
+    video_format = probe_data.get("format", {})
+
+    # Prefer the average frame rate, falling back to the nominal rate.
+    frame_rate = (
+        stream.get("avg_frame_rate")
+        or stream.get("r_frame_rate")
+    )
+
+    try:
+        frame_rate = float(Fraction(frame_rate)) if frame_rate else None
+    except (ValueError, ZeroDivisionError):
+        frame_rate = None
+
+    # Prefer the video stream bitrate, falling back to the container bitrate.
+    bitrate = stream.get("bit_rate") or video_format.get("bit_rate")
+
+    return {
+        "codec": stream.get("codec_name"),
+        "profile": stream.get("profile"),
+        "width": stream.get("width"),
+        "height": stream.get("height"),
+        "bitrate": int(bitrate) if bitrate else None,
+        "frame_rate": frame_rate,
+        "pixel_format": stream.get("pix_fmt"),
+        "duration": float(video_format["duration"])
+        if video_format.get("duration") else None,
+    }
+
 
 def encode_image(source, destination, codec, quality):
     """
@@ -363,7 +424,44 @@ class FFmpegHandler(BaseHTTPRequestHandler):
                 500,
                 {"error": "Video chroma conversion failed."},
             )
-        
+    
+    def handle_video_info(self, parsed_url):
+        """Extract metadata from an uploaded video."""
+        try:
+            content_length = int(self.headers.get("Content-Length", 0))
+
+            if content_length <= 0 or content_length > MAX_VIDEO_FILE_SIZE:
+                self.send_json(
+                    400,
+                    {"error": "Invalid or oversized video."},
+                )
+                return
+
+            video_data = self.rfile.read(content_length)
+
+            with tempfile.TemporaryDirectory() as temp_dir:
+                input_file = Path(temp_dir) / "input.mp4"
+                input_file.write_bytes(video_data)
+
+                metadata = get_video_metadata(input_file)
+
+            self.send_json(200, metadata)
+
+        except ValueError as exc:
+            self.send_json(400, {"error": str(exc)})
+
+        except subprocess.CalledProcessError:
+            self.send_json(
+                400,
+                {"error": "FFprobe could not process the video."},
+            )
+
+        except Exception:
+            self.send_json(
+                500,
+                {"error": "Video metadata extraction failed."},
+            )
+
     def do_POST(self):
         parsed_url = urlparse(self.path)
 
@@ -374,7 +472,11 @@ class FFmpegHandler(BaseHTTPRequestHandler):
         if parsed_url.path == "/video/chroma":
             self.handle_video_chroma(parsed_url)
             return
-
+        
+        if parsed_url.path == "/video/info":
+            self.handle_video_info(parsed_url)
+            return
+        
         if parsed_url.path != "/battle":
             self.send_json(404, {"error": "Not found"})
             return

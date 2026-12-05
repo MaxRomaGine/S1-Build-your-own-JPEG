@@ -96,6 +96,7 @@ The application exposes the following endpoints.
 | POST | `/battle` | Compares JPEG and JPEG2000 compression. |
 | POST | `/video/resize` | Resizes an uploaded video using FFmpeg. |
 | POST | `/video/chroma` | Changes the chroma subsampling of an uploaded video (4:4:4, 4:2:2 or 4:2:0). |
+| POST | `/video/info` | Extracts technical metadata from an uploaded video using FFprobe. |
 
 ### 1. API Health Check
 
@@ -919,3 +920,69 @@ The complete test suite passed **59 tests**.
 ### Conclusion
 
 The `/video/chroma` endpoint was successfully implemented and tested. All three chroma formats were generated and verified using FFprobe, and their resulting file sizes were measured for comparison.
+
+---
+
+## Exercise 4 – Video Information with FFprobe
+
+This exercise implements an endpoint to extract technical metadata from an uploaded video using FFprobe.
+
+### Implemented endpoint
+
+`POST /video/info`
+
+**Input:**
+- `file`: Uploaded video (MP4).
+
+**Output:**
+
+A JSON response containing eight metadata fields:
+
+| Field | Description |
+|---|---|
+| `codec` | Video codec |
+| `profile` | Codec profile |
+| `width` | Video width in pixels |
+| `height` | Video height in pixels |
+| `bitrate` | Bitrate in bits per second |
+| `frame_rate` | Average frame rate |
+| `pixel_format` | Video pixel format |
+| `duration` | Video duration in seconds |
+
+### Implementation
+
+The FastAPI service receives the uploaded video and forwards it to the FFmpeg service.
+
+The FFmpeg service temporarily stores the file and executes `ffprobe` with JSON output. It extracts the first video stream's metadata and returns the result to FastAPI.
+
+The endpoint also validates empty uploads and enforces the 100 MB upload limit.
+
+### Experimental results
+
+The endpoint was tested using the original Big Buck Bunny video.
+
+| Metadata | Result |
+|---|---|
+| Codec | H.264 |
+| Profile | Constrained Baseline |
+| Resolution | 320 × 180 |
+| Bitrate | 702,655 bit/s |
+| Frame rate | 24 fps |
+| Pixel format | yuv420p |
+| Duration | 596.458333 seconds |
+
+### Automated tests and verification
+
+Four API tests were added to cover:
+- Successful metadata extraction.
+- Empty video uploads.
+- Oversized video uploads.
+- Errors returned by the FFmpeg service.
+
+The endpoint was tested through Docker using the actual Big Buck Bunny video. FFprobe returned the expected metadata as JSON.
+
+The complete project test suite passed: **63 tests**.
+
+### Conclusion
+
+The `/video/info` endpoint was successfully implemented using FFprobe and integrated into the existing FastAPI and FFmpeg architecture.

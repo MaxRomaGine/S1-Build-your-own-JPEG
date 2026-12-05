@@ -550,3 +550,63 @@ During integration testing, the FFmpeg route initially returned 404 errors becau
 ### Result
 
 Exercise 3 was successfully implemented, tested and verified using Docker, FFmpeg and FFprobe.
+
+---
+
+## Exercise 4 – Video Information using FFprobe
+
+### Objective
+
+Implement an endpoint that receives an uploaded video and returns its technical metadata using FFprobe.
+
+The endpoint should return at least five relevant fields, including codec, profile, bitrate, frame rate, pixel format and duration.
+
+### AI assistance
+
+AI was used to help implement the feature following the existing FastAPI and FFmpeg service architecture.
+
+The implementation was divided into three parts:
+
+1. **FFmpeg service (`ffmpeg/server.py`)**
+   - Added `get_video_metadata()` to execute FFprobe.
+   - Requested metadata in JSON format.
+   - Extracted video codec, profile, resolution, bitrate, frame rate, pixel format and duration.
+   - Added `handle_video_info()` to receive uploaded videos and return JSON.
+   - Registered the `/video/info` route.
+
+2. **FastAPI service (`app/main.py`)**
+   - Added `POST /video/info`.
+   - Validated empty and oversized uploads.
+   - Forwarded the video to the FFmpeg service.
+   - Parsed and returned the metadata as JSON.
+
+3. **Automated tests (`tests/test_api.py`)**
+   - Added four tests covering successful extraction, empty uploads, oversized uploads and FFmpeg service errors.
+
+### Testing and verification
+
+- All four new API tests passed.
+- Docker images were rebuilt successfully.
+- Both services started successfully, with the FFmpeg service reporting healthy.
+- Tested the endpoint using the actual Big Buck Bunny video.
+- Verified that the returned metadata was correct.
+- The complete project test suite passed: **63 tests**.
+
+### Experimental results
+
+The original Big Buck Bunny video produced the following metadata:
+
+| Field | Result |
+|---|---|
+| Codec | h264 |
+| Profile | Constrained Baseline |
+| Width | 320 |
+| Height | 180 |
+| Bitrate | 702655 bit/s |
+| Frame rate | 24.0 |
+| Pixel format | yuv420p |
+| Duration | 596.458333 seconds |
+
+### Conclusion
+
+Exercise 4 was successfully implemented and tested. The endpoint returns technical video metadata as JSON using FFprobe, following the existing two-service architecture.
