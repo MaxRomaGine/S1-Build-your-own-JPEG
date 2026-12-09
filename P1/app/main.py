@@ -712,3 +712,71 @@ async def video_tracks_endpoint(
             status_code=502,
             detail="Invalid JSON response from FFmpeg service.",
         ) from exc
+
+# ---------------------------------------------------------------------
+# 12. Macroblocks and motion vectors - S2 Exercise 7
+# ---------------------------------------------------------------------
+
+@app.post("/video/motion")
+async def video_motion_endpoint(
+    file: UploadFile = File(...),
+):
+    """Return a video showing block boundaries and motion vectors."""
+
+    video_data = file.file.read(MAX_VIDEO_UPLOAD_BYTES + 1)
+
+    if not video_data:
+        raise HTTPException(
+            status_code=400,
+            detail="Uploaded video is empty.",
+        )
+
+    if len(video_data) > MAX_VIDEO_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail="Video exceeds the 100 MB upload limit.",
+        )
+
+    ffmpeg_url = os.getenv(
+        "FFMPEG_URL",
+        "http://ffmpeg:8001",
+    )
+
+    request = urllib.request.Request(
+        f"{ffmpeg_url}/video/motion",
+        data=video_data,
+        headers={
+            "Content-Type": file.content_type or "video/mp4",
+        },
+        method="POST",
+    )
+
+    try:
+        with urllib.request.urlopen(request, timeout=300) as response:
+            output_data = response.read()
+
+            return Response(
+                content=output_data,
+                media_type="video/mp4",
+                headers={
+                    "Content-Disposition":
+                        'attachment; filename="bbb_motion.mp4"',
+                },
+            )
+
+    except urllib.error.HTTPError as exc:
+        error_detail = exc.read().decode(
+            "utf-8",
+            errors="replace",
+        )
+
+        raise HTTPException(
+            status_code=502,
+            detail=f"FFmpeg service error: {error_detail}",
+        ) from exc
+
+    except (urllib.error.URLError, TimeoutError) as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Could not communicate with FFmpeg service: {exc}",
+        ) from exc

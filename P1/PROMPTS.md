@@ -745,3 +745,78 @@ The endpoint returned a track count of **4**, matching the streams expected from
 ### Conclusion
 
 Exercise 6 was successfully implemented and verified using Docker, automated API tests and a real FFprobe request. The endpoint correctly identified all four tracks without re-encoding the uploaded video.
+
+
+---
+
+## Exercise 7 – Macroblocks and Motion Vectors
+
+### Objective
+
+Implement an endpoint that generates a video showing block boundaries and motion vectors using FFmpeg. Verify the first AI-proposed visualization command rather than assuming it works.
+
+### AI assistance
+
+AI was asked to continue the seminar step by step following the existing project architecture. We provided the output of the FFmpeg filter help and screenshots of the direct FFmpeg output and the API-generated video for verification.
+
+**First AI-proposed visualization command:**
+
+```bash
+docker compose exec ffmpeg ffmpeg -y \
+  -flags2 +export_mvs \
+  -export_side_data +venc_params \
+  -i /tmp/bbb_20s.mp4 \
+  -vf "codecview=mv=pf+bf+bb:block=1" \
+  -c:v libx264 -pix_fmt yuv420p -an \
+  /tmp/bbb_motion.mp4
+```
+
+Before running it, we checked the supported `codecview` options using `docker compose exec ffmpeg ffmpeg -h filter=codecview` and copied the Exercise 5 video into the container:
+
+```bash
+docker compose cp videos/bbb_20s.mp4 ffmpeg:/tmp/bbb_20s.mp4
+```
+
+The command requests motion-vector export with `-flags2 +export_mvs` and video encoding parameters with `-export_side_data +venc_params`. The `codecview` filter displays forward and backward prediction vectors where available and the block partition structure. The output is encoded as H.264 without audio.
+
+### Implementation
+
+1. **FFmpeg service (`ffmpeg/server.py`)**
+   - Added `visualize_video_motion()` to execute the verified FFmpeg command.
+   - Added `handle_video_motion()` and registered `/video/motion`.
+
+2. **FastAPI service (`app/main.py`)**
+   - Added `POST /video/motion`.
+   - Validated empty and oversized uploads.
+   - Forwarded the video to the FFmpeg service and returned the generated MP4.
+
+3. **Automated tests (`tests/test_api.py`)**
+   - Added four tests covering successful requests, empty uploads, oversized uploads and FFmpeg service errors.
+   - Mocked the FFmpeg response to test the API independently of the actual visualization.
+
+### Testing and verification
+
+- Created a working branch (`s2-ex7`) based on Exercise 6.
+- Verified that FFmpeg 7.1.6 supports the required `codecview` options.
+- Executed the first proposed command and opened the resulting video in QuickTime Player.
+- Integrated the AI-generated Python files and rebuilt the Docker services.
+- Executed `docker compose run --rm api pytest -v`: **75 tests passed in 0.91 seconds**.
+- Tested the new endpoint using the real Big Buck Bunny video:
+
+```bash
+curl -f -sS -X POST "http://localhost:8000/video/motion" \
+  -F "file=@videos/bbb_20s.mp4" \
+  --output videos/bbb_motion_api.mp4
+```
+
+### Experimental results and AI command review
+
+Both the direct FFmpeg output and the API-generated output displayed the block grid and motion vectors, especially around the moving bird. No error was observed with the first proposed visualization command for this input and FFmpeg version, so no command correction was necessary.
+
+The two outputs were compared visually; no pixel-by-pixel comparison was performed. The visualization depends on the information exported by the decoder, and the arrows represent motion predictions rather than direct measurements of physical motion.
+
+The screenshot is stored in [evidence/s2-ex7-motion.png](evidence/s2-ex7-motion.png). The generated videos remain local and are not intended to be committed to GitHub.
+
+### Conclusion
+
+Exercise 7 was successfully implemented and verified using automated tests and a real Docker integration test. The first AI-generated visualization command was checked against the installed FFmpeg version and confirmed visually before being integrated into the API.
