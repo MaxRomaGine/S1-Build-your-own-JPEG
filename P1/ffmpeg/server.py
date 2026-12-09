@@ -127,6 +127,34 @@ def get_video_metadata(source):
         if video_format.get("duration") else None,
     }
 
+def get_video_tracks(source):
+    """Count the tracks of a video and identify their codecs."""
+
+    command = [
+        "ffprobe",
+        "-v", "error",
+        "-show_entries",
+        "stream=index,codec_type,codec_name",
+        "-of", "json",
+        str(source),
+    ]
+
+    result = subprocess.run(
+        command,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+
+    data = json.loads(result.stdout)
+    tracks = data.get("streams", [])
+
+    return {
+        "track_count": len(tracks),
+        "tracks": tracks,
+    }
+
 
 def create_video_container(source, destination):
     """Create a 20-second MP4 with three audio versions."""
@@ -558,6 +586,51 @@ class FFmpegHandler(BaseHTTPRequestHandler):
                 {"error": "Video container creation failed."},
             )
 
+
+    def handle_video_tracks(self, parsed_url):
+        """Return the number and types of video container tracks."""
+
+        try:
+            content_length = int(
+                self.headers.get("Content-Length", 0)
+            )
+
+            if content_length <= 0 or content_length > MAX_VIDEO_FILE_SIZE:
+                self.send_json(
+                    400,
+                    {"error": "Invalid or oversized video."},
+                )
+                return
+
+            video_data = self.rfile.read(content_length)
+
+            with tempfile.TemporaryDirectory() as temp_dir:
+                input_file = Path(temp_dir) / "input.mp4"
+                input_file.write_bytes(video_data)
+
+                tracks = get_video_tracks(input_file)
+
+            self.send_json(200, tracks)
+
+        except (ValueError, subprocess.CalledProcessError):
+            self.send_json(
+                400,
+                {"error": "FFprobe could not read the tracks."},
+            )
+
+        except subprocess.TimeoutExpired:
+            self.send_json(
+                504,
+                {"error": "FFprobe timed out."},
+            )
+
+        except Exception:
+            self.send_json(
+                500,
+                {"error": "Track extraction failed."},
+            )
+
+
     def do_POST(self):
         parsed_url = urlparse(self.path)
 
@@ -575,6 +648,10 @@ class FFmpegHandler(BaseHTTPRequestHandler):
         
         if parsed_url.path == "/video/container":
             self.handle_video_container(parsed_url)
+            return
+
+        if parsed_url.path == "/video/tracks":
+            self.handle_video_tracks(parsed_url)
             return
 
         if parsed_url.path != "/battle":

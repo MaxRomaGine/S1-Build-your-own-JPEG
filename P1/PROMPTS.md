@@ -677,3 +677,71 @@ The final container duration was **20.016 seconds** and contained exactly four s
 ### Conclusion
 
 Exercise 5 was successfully implemented, tested and verified using Docker, FFmpeg and FFprobe. The resulting MP4 contains one H.264 video stream and three audio streams encoded in AAC, MP3 and AC3.
+
+---
+
+## Exercise 6 – Track Counter
+
+### Objective
+
+Implement an endpoint that counts the tracks of an uploaded MP4 and identifies their types and codecs using FFprobe. Test the endpoint using the 20-second Big Buck Bunny video generated in Exercise 5.
+
+### AI assistance
+
+AI was used to help implement the feature following the existing FastAPI and FFmpeg service architecture.
+
+**Prompts used:**
+
+- Asked AI to inspect the existing GitHub repository and provide step-by-step instructions to continue the seminar on a different Mac.
+- "thats my actual `server.py`**, give me the entire code with the modifications:**"
+- Provided the existing `app/main.py` and `tests/test_api.py` files and requested their complete updated versions through the conversation.
+- Provided terminal screenshots to verify the Docker setup, automated tests and real video response.
+- Asked AI to help document the exercise following the existing README structure.
+
+The implementation was divided into three parts:
+
+1. **FFmpeg service (`ffmpeg/server.py`)**
+   - Added `get_video_tracks()` to execute FFprobe and extract the index, type and codec of each stream in JSON format.
+   - Added `handle_video_tracks()` to process uploaded videos and return the track information.
+   - Registered the `/video/tracks` route before the general unknown-route check.
+
+2. **FastAPI service (`app/main.py`)**
+   - Added `POST /video/tracks`.
+   - Validated empty uploads and enforced the existing 100 MB video upload limit.
+   - Forwarded the video to the FFmpeg service and returned the JSON response.
+   - Added error handling for failures in communication with the FFmpeg service.
+
+3. **Automated tests (`tests/test_api.py`)**
+   - Added four tests covering successful track extraction, empty uploads, oversized uploads and FFmpeg service errors.
+   - Used mocked FFmpeg responses to test the API independently of the actual video processing.
+
+### Testing and verification
+
+- Cloned the existing repository and verified that all 67 previous tests passed on the new Mac.
+- Created a separate working branch (`s2-ex6`) and integrated the updated Python files.
+- Initially ran Docker Compose from the repository root, which returned `no configuration file provided: not found`. Changed to the `P1` directory to resolve the issue.
+- Rebuilt both Docker images and verified that both services were running, with the FFmpeg service reporting healthy.
+- All four new API tests passed.
+- The complete project test suite passed: **71 tests in 0.91 seconds**.
+
+The endpoint was tested with the actual video generated in Exercise 5:
+
+```bash
+curl -f -sS -X POST "http://localhost:8000/video/tracks" \
+  -F "file=@videos/bbb_20s.mp4"
+```
+
+### Experimental results
+
+| Track index | Type | Codec |
+|---|---|---|
+| 0 | Video | H.264 |
+| 1 | Audio | AAC |
+| 2 | Audio | MP3 |
+| 3 | Audio | AC3 |
+
+The endpoint returned a track count of **4**, matching the streams expected from Exercise 5. The JSON response was saved in [evidence/s2-ex6-tracks.json](evidence/s2-ex6-tracks.json).
+
+### Conclusion
+
+Exercise 6 was successfully implemented and verified using Docker, automated API tests and a real FFprobe request. The endpoint correctly identified all four tracks without re-encoding the uploaded video.

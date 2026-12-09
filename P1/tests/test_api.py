@@ -715,3 +715,76 @@ def test_video_container_handles_ffmpeg_error(monkeypatch):
 
     assert response.status_code == 502
     assert "FFmpeg service error" in response.json()["detail"]
+
+# ---------------------------------------------------------------------
+# S2 Exercise 6 - Video track counter
+# ---------------------------------------------------------------------
+
+def test_video_tracks_success(monkeypatch):
+    expected = {
+        "track_count": 4,
+        "tracks": [
+            {"index": 0, "codec_type": "video", "codec_name": "h264"},
+            {"index": 1, "codec_type": "audio", "codec_name": "aac"},
+            {"index": 2, "codec_type": "audio", "codec_name": "mp3"},
+            {"index": 3, "codec_type": "audio", "codec_name": "ac3"},
+        ],
+    }
+
+    def mock_urlopen(request, timeout):
+        assert request.full_url.endswith("/video/tracks")
+        assert request.method == "POST"
+        assert request.data == b"video content"
+
+        return BytesIO(json.dumps(expected).encode("utf-8"))
+
+    monkeypatch.setattr("urllib.request.urlopen", mock_urlopen)
+
+    response = client.post(
+        "/video/tracks",
+        files={"file": ("video.mp4", b"video content", "video/mp4")},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == expected
+
+
+def test_video_tracks_rejects_empty_file():
+    response = client.post(
+        "/video/tracks",
+        files={"file": ("empty.mp4", b"", "video/mp4")},
+    )
+
+    assert response.status_code == 400
+
+
+def test_video_tracks_rejects_oversized_file(monkeypatch):
+    monkeypatch.setattr("app.main.MAX_VIDEO_UPLOAD_BYTES", 10)
+
+    response = client.post(
+        "/video/tracks",
+        files={"file": ("large.mp4", b"x" * 11, "video/mp4")},
+    )
+
+    assert response.status_code == 413
+
+
+def test_video_tracks_handles_ffmpeg_error(monkeypatch):
+
+    def mock_urlopen(request, timeout):
+        raise urllib.error.HTTPError(
+            request.full_url,
+            400,
+            "Bad Request",
+            {},
+            BytesIO(b'{"error": "Invalid video"}'),
+        )
+
+    monkeypatch.setattr("urllib.request.urlopen", mock_urlopen)
+
+    response = client.post(
+        "/video/tracks",
+        files={"file": ("video.mp4", b"invalid video", "video/mp4")},
+    )
+
+    assert response.status_code == 502

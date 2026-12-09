@@ -97,6 +97,8 @@ The application exposes the following endpoints.
 | POST | `/video/resize` | Resizes an uploaded video using FFmpeg. |
 | POST | `/video/chroma` | Changes the chroma subsampling of an uploaded video (4:4:4, 4:2:2 or 4:2:0). |
 | POST | `/video/info` | Extracts technical metadata from an uploaded video using FFprobe. |
+| POST | `/video/container` | Creates a 20-second MP4 containing three audio tracks. |
+| POST | `/video/tracks` | Counts video container tracks and identifies their types and codecs. |
 
 ### 1. API Health Check
 
@@ -1055,3 +1057,68 @@ The complete project test suite passed: **67 tests**.
 ### Conclusion
 
 The `/video/container` endpoint was successfully implemented using FFmpeg. The final MP4 contains one H.264 video stream and three audio streams encoded in AAC, MP3 and AC3.
+
+---
+
+## Exercise 6 – Track Counter
+
+This exercise implements an endpoint to count the tracks of an uploaded MP4 video and identify their types and codecs using FFprobe.
+
+### Implemented endpoint
+
+`POST /video/tracks`
+
+**Input:**
+- `file`: Uploaded video (MP4).
+
+**Output:**
+
+A JSON response containing the total number of tracks (`track_count`) and a list of tracks (`tracks`) with their stream index, type and codec.
+
+### Implementation
+
+The FastAPI service validates the uploaded video and forwards it to the FFmpeg service.
+
+The FFmpeg service temporarily stores the file and executes `ffprobe` to extract information about all streams without re-encoding the video.
+
+The endpoint rejects empty uploads and enforces the 100 MB upload limit.
+
+### Experimental results
+
+The endpoint was tested using the 20-second Big Buck Bunny video generated in Exercise 5.
+
+```bash
+curl -f -sS -X POST "http://localhost:8000/video/tracks" \
+  -F "file=@videos/bbb_20s.mp4"
+```
+
+The endpoint returned four tracks:
+
+| Index | Stream type | Codec |
+|---|---|---|
+| 0 | Video | H.264 |
+| 1 | Audio | AAC |
+| 2 | Audio | MP3 |
+| 3 | Audio | AC3 |
+
+The JSON response is saved in [evidence/s2-ex6-tracks.json](evidence/s2-ex6-tracks.json).
+
+### Automated tests and verification
+
+Four API tests were added to cover:
+- Successful track detection.
+- Empty video uploads.
+- Oversized video uploads.
+- Errors returned by the FFmpeg service.
+
+The complete project test suite was executed inside Docker:
+
+```bash
+docker compose run --rm api pytest -v
+```
+
+The complete project test suite passed: **71 tests in 0.91 seconds**.
+
+### Conclusion
+
+The `/video/tracks` endpoint was successfully implemented and verified using the actual Big Buck Bunny video. All four expected streams were detected with their corresponding types and codecs.
