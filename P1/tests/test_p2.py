@@ -37,6 +37,7 @@ def test_hls_preview_serves_members_from_generated_archive(monkeypatch):
     archive = BytesIO()
     with ZipFile(archive, "w") as bundle:
         bundle.writestr("master.m3u8", marker)
+        bundle.writestr("variant_0_0000.ts", b"segment")
     monkeypatch.setattr("app.main._hls_previews", {})
     monkeypatch.setattr("urllib.request.urlopen", lambda *args, **kwargs: BytesIO(archive.getvalue()))
 
@@ -47,6 +48,11 @@ def test_hls_preview_serves_members_from_generated_archive(monkeypatch):
     assert playlist.headers["content-type"] == "application/vnd.apple.mpegurl"
     assert playlist.content == marker
     assert "content-disposition" not in playlist.headers
+    segment = client.get(preview["playlist"].replace("master.m3u8", "variant_0_0000.ts"))
+    assert segment.status_code == 200
+    assert segment.headers["content-type"] == "video/mp2t"
+    assert "content-disposition" not in segment.headers
+    assert segment.content == b"segment"
     download = client.get(preview["download"])
     direct = client.post("/video/ladder", files={"file": ("source.mp4", b"source")})
     for result in (download, direct):
