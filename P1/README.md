@@ -1315,7 +1315,7 @@ Four API tests were added for successful GOP extraction, empty uploads, oversize
 
 ### Interpretation (written by the student, without AI)
 
-Both videos had 480 frames. The first video used a GOP size of 12 and no B-frames. It had 40 I-frames and was about 695 KB. The second video used a GOP size of 48 and allowed up to two B-frames in a row. It had 10 I-frames and 234 B-frames, and it was about 470 KB. The second video was about 32% smaller. Since both settings changed at the same time, this test only shows the effect of using them together.gg
+Both videos had 480 frames. The first video used a GOP size of 12 and no B-frames. It had 40 I-frames and was about 695 KB. The second video used a GOP size of 48 and allowed up to two B-frames in a row. It had 10 I-frames and 234 B-frames, and it was about 470 KB. The second video was about 32% smaller. Since both settings changed at the same time, this test only shows the effect of using them together.
 
 ---
 
