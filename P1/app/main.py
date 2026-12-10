@@ -890,8 +890,12 @@ def video_convert(
 def video_ladder(file: UploadFile = File(...)):
     """Generate an adaptive HLS package as a ZIP."""
     output = request_video_processing(file, "/video/ladder")
+    return ladder_download(output)
+
+
+def ladder_download(archive):
     return Response(
-        output,
+        archive,
         media_type="application/zip",
         headers={"Content-Disposition": 'attachment; filename="ladder.zip"'},
     )
@@ -949,7 +953,7 @@ def stream_hls_preview(token: str, name: str):
     if archive is None:
         raise HTTPException(404, "Preview has expired. Generate it again.")
     if name == "ladder.zip":
-        return Response(archive, media_type="application/zip")
+        return ladder_download(archive)
     media_types = {".m3u8": "application/vnd.apple.mpegurl", ".ts": "video/mp2t"}
     media_type = media_types.get(Path(name).suffix)
     if not media_type:

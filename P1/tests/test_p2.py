@@ -46,5 +46,12 @@ def test_hls_preview_serves_members_from_generated_archive(monkeypatch):
     playlist = client.get(preview["playlist"])
     assert playlist.headers["content-type"] == "application/vnd.apple.mpegurl"
     assert playlist.content == marker
-    assert client.get(preview["download"]).content == archive.getvalue()
+    assert "content-disposition" not in playlist.headers
+    download = client.get(preview["download"])
+    direct = client.post("/video/ladder", files={"file": ("source.mp4", b"source")})
+    for result in (download, direct):
+        assert result.status_code == 200
+        assert result.headers["content-type"] == "application/zip"
+        assert result.headers["content-disposition"] == 'attachment; filename="ladder.zip"'
+        assert result.content == archive.getvalue()
     assert client.get(preview["playlist"].replace("master.m3u8", "missing.ts")).status_code == 404
