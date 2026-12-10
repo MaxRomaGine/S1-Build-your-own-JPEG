@@ -1,0 +1,7 @@
+codex
+71 passed in 1.06s
+INFO:     127.0.0.1:49228 - "POST /video/tracks HTTP/1.1" 200 OK
+
+claude
+71 passed in 1.24s
+INFO:     127.0.0.1:35768 - "POST /video/tracks HTTP/1.1" 200 OK

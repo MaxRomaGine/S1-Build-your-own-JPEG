@@ -101,6 +101,7 @@ The application exposes the following endpoints.
 | POST | `/video/tracks` | Counts video container tracks and identifies their types and codecs. |
 | POST | `/video/motion` | Generates a video with block boundaries and motion-vector overlays. |
 | POST | `/video/histogram` | Generates a video showing the Y, U and V histograms. |
+| POST | `/video/gop` | Returns the frame type sequence and encoded frame sizes. |
 
 ### 1. API Health Check
 
@@ -1236,3 +1237,100 @@ The complete project test suite passed: **79 tests in 1.01 seconds**.
 ### Conclusion
 
 The `/video/histogram` endpoint was successfully implemented and verified using Docker, automated tests and the actual Big Buck Bunny video. All three YUV components were visible in the output.
+
+---
+
+## Exercise 9 – GOP Explorer
+
+This exercise implements an endpoint for inspecting the frame type sequence and encoded frame sizes of a video.
+
+### Implemented endpoint
+
+`POST /video/gop`
+
+**Input:**
+- `file`: Uploaded video (MP4).
+
+**Output:**
+
+A JSON response containing `frame_count`, `frame_counts`, `file_size_bytes` and `frames`. Each frame entry contains its zero-based `index`, `type` and encoded `size_bytes`.
+
+### Implementation
+
+FastAPI forwards the uploaded video to the FFmpeg service. FFprobe selects the first video stream and extracts `pict_type` and `pkt_size` using `-show_frames` and JSON output. The service returns the frames in display order and counts the frame types. The upload validation follows the previous video endpoints.
+
+### Testing
+
+Two H.264 versions of the 20-second Big Buck Bunny video were encoded with different GOP and B-frame settings. Both commands disabled scene-cut detection and excluded audio.
+
+```bash
+docker compose cp videos/bbb_20s.mp4 ffmpeg:/tmp/bbb_20s.mp4
+
+docker compose exec ffmpeg ffmpeg -y \
+  -i /tmp/bbb_20s.mp4 \
+  -c:v libx264 -g 12 -bf 0 -sc_threshold 0 -an \
+  /tmp/bbb_gop12_bf0.mp4
+
+docker compose exec ffmpeg ffmpeg -y \
+  -i /tmp/bbb_20s.mp4 \
+  -c:v libx264 -g 48 -bf 2 -sc_threshold 0 -an \
+  /tmp/bbb_gop48_bf2.mp4
+
+docker compose cp ffmpeg:/tmp/bbb_gop12_bf0.mp4 videos/bbb_gop12_bf0.mp4
+docker compose cp ffmpeg:/tmp/bbb_gop48_bf2.mp4 videos/bbb_gop48_bf2.mp4
+```
+
+The API was tested with both encoded videos:
+
+```bash
+curl -f -sS -X POST "http://localhost:8000/video/gop" \
+  -F "file=@videos/bbb_gop12_bf0.mp4" \
+  -o evidence/s2-ex9-gop12-bf0.json
+
+curl -f -sS -X POST "http://localhost:8000/video/gop" \
+  -F "file=@videos/bbb_gop48_bf2.mp4" \
+  -o evidence/s2-ex9-gop48-bf2.json
+```
+
+### Experimental results
+
+| Parameter | Video A | Video B |
+|---|---:|---:|
+| GOP size (`-g`) | 12 | 48 |
+| Maximum B-frames (`-bf`) | 0 | 2 |
+| Total frames | 480 | 480 |
+| I-frames | 40 | 10 |
+| P-frames | 440 | 236 |
+| B-frames | 0 | 234 |
+| File size (bytes) | 694922 | 470049 |
+
+The complete per-frame results are available in the following JSON files:
+
+- [Video A: GOP 12, B-frames 0](evidence/s2-ex9-gop12-bf0.json)
+- [Video B: GOP 48, B-frames 2](evidence/s2-ex9-gop48-bf2.json)
+
+### Automated tests and verification
+
+Four API tests were added for successful GOP extraction, empty uploads, oversized uploads and FFmpeg service errors. A fresh Docker run with `docker compose exec -T api pytest -q -p no:cacheprovider` passed **83 tests in 1.15 seconds**. Both live API responses matched the saved JSON evidence.
+
+### Interpretation (written by the student, without AI)
+
+Both videos had 480 frames. The first video used a GOP size of 12 and no B-frames. It had 40 I-frames and was about 695 KB. The second video used a GOP size of 48 and allowed up to two B-frames in a row. It had 10 I-frames and 234 B-frames, and it was about 470 KB. The second video was about 32% smaller. Since both settings changed at the same time, this test only shows the effect of using them together.gg
+
+---
+
+## Exercise 10 – Prompt Battle
+
+Codex and Claude Sonnet 5.5 Medium implemented `POST /video/tracks` using the same prompt and Exercise 5 baseline (`4297a2e`). Claude also saw the earlier Codex progress summary. Both original implementations were tested in isolated Docker containers with the same 71 tests and the same 20-second Big Buck Bunny MP4. [Prompt and agent log](PROMPTS.md#exercise-10--prompt-battle)
+
+| Metric | Codex | Claude Sonnet 5.5 Medium |
+|---|---:|---:|
+| Live API | HTTP 200, four correct tracks | HTTP 200, four correct tracks |
+| Tests passing | 71/71 | 71/71 |
+| Added production lines | 65 | 102 |
+| Time spent fixing candidate code | 0 minutes | 0 minutes |
+
+The line counts include nonblank, non-comment additions in `app/main.py` and `ffmpeg/server.py`. A final newline on an existing line does not count as a code addition. Both responses listed H.264 video followed by AAC, MP3 and AC3 audio. [Docker test output](evidence/s2-ex10-tests.txt) · [Matching JSON response](evidence/s2-ex10-tracks.json)
+
+**Verdict.** Both worked on the first implementation. Codex used 37 fewer production lines and set a timeout on FFprobe. Claude extracted stream parsing into a separate function, which makes the parsing easier to test independently. For this endpoint, Codex was the better fit on code size and timeout handling. The existing project endpoint remains in place.
+

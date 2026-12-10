@@ -186,6 +186,47 @@ def generate_video_histogram(source, destination):
                    check=True, timeout=240)
 
 
+def get_video_gop(source):
+    """Return frame types and encoded packet sizes in display order."""
+    command = [
+        "ffprobe", "-v", "error",
+        "-select_streams", "v:0",
+        "-show_frames",
+        "-show_entries", "frame=pict_type,pkt_size",
+        "-of", "json", str(source),
+    ]
+    result = subprocess.run(
+        command, capture_output=True, text=True,
+        check=True, timeout=120,
+    )
+    data = json.loads(result.stdout)
+    frames = []
+    counts = {"I": 0, "P": 0, "B": 0}
+
+    for index, frame in enumerate(data.get("frames", [])):
+        frame_type = frame.get("pict_type")
+        size = frame.get("pkt_size")
+        if not frame_type or size is None or size == "N/A":
+            raise ValueError("Frame type or packet size is unavailable.")
+
+        frames.append({
+            "index": index,
+            "type": frame_type,
+            "size_bytes": int(size),
+        })
+        counts[frame_type] = counts.get(frame_type, 0) + 1
+
+    if not frames:
+        raise ValueError("No video frames found.")
+
+    return {
+        "frame_count": len(frames),
+        "frame_counts": counts,
+        "file_size_bytes": Path(source).stat().st_size,
+        "frames": frames,
+    }
+
+
 def create_video_container(source, destination):
     """Create a 20-second MP4 with three audio versions."""
 
@@ -769,6 +810,34 @@ class FFmpegHandler(BaseHTTPRequestHandler):
             )
 
 
+    def handle_video_gop(self, parsed_url):
+        """Return GOP information as JSON."""
+        try:
+            content_length = int(self.headers.get("Content-Length", 0))
+
+            if content_length <= 0 or content_length > MAX_VIDEO_FILE_SIZE:
+                self.send_json(400, {"error": "Invalid or oversized video."})
+                return
+
+            video_data = self.rfile.read(content_length)
+
+            with tempfile.TemporaryDirectory() as temp_dir:
+                input_file = Path(temp_dir) / "input.mp4"
+                input_file.write_bytes(video_data)
+                gop = get_video_gop(input_file)
+
+            self.send_json(200, gop)
+
+        except (ValueError, subprocess.CalledProcessError):
+            self.send_json(400, {"error": "FFprobe could not read video frames."})
+
+        except subprocess.TimeoutExpired:
+            self.send_json(504, {"error": "FFprobe timed out."})
+
+        except Exception:
+            self.send_json(500, {"error": "GOP extraction failed."})
+
+
     def do_POST(self):
         parsed_url = urlparse(self.path)
 
@@ -798,6 +867,10 @@ class FFmpegHandler(BaseHTTPRequestHandler):
 
         if parsed_url.path == "/video/histogram":
             self.handle_video_histogram(parsed_url)
+            return
+
+        if parsed_url.path == "/video/gop":
+            self.handle_video_gop(parsed_url)
             return
 
         if parsed_url.path != "/battle":

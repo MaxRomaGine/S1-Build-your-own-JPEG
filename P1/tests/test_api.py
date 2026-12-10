@@ -924,3 +924,78 @@ def test_video_histogram_handles_ffmpeg_error(monkeypatch):
     )
 
     assert response.status_code == 502
+
+# ---------------------------------------------------------------------
+# S2 Exercise 9 - GOP explorer
+# ---------------------------------------------------------------------
+
+def test_video_gop_success(monkeypatch):
+    expected = {
+        "frame_count": 3,
+        "frame_counts": {"I": 1, "P": 1, "B": 1},
+        "file_size_bytes": 1000,
+        "frames": [
+            {"index": 0, "type": "I", "size_bytes": 500},
+            {"index": 1, "type": "B", "size_bytes": 100},
+            {"index": 2, "type": "P", "size_bytes": 200},
+        ],
+    }
+
+    def mock_urlopen(request, timeout):
+        assert request.full_url.endswith("/video/gop")
+        assert request.method == "POST"
+        assert request.data == b"video content"
+
+        return BytesIO(json.dumps(expected).encode("utf-8"))
+
+    monkeypatch.setattr("urllib.request.urlopen", mock_urlopen)
+
+    response = client.post(
+        "/video/gop",
+        files={"file": ("video.mp4", b"video content", "video/mp4")},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == expected
+
+
+def test_video_gop_rejects_empty_file():
+    response = client.post(
+        "/video/gop",
+        files={"file": ("empty.mp4", b"", "video/mp4")},
+    )
+
+    assert response.status_code == 400
+
+
+def test_video_gop_rejects_oversized_file(monkeypatch):
+    monkeypatch.setattr("app.main.MAX_VIDEO_UPLOAD_BYTES", 10)
+
+    response = client.post(
+        "/video/gop",
+        files={"file": ("large.mp4", b"x" * 11, "video/mp4")},
+    )
+
+    assert response.status_code == 413
+
+
+def test_video_gop_handles_ffmpeg_error(monkeypatch):
+
+    def mock_urlopen(request, timeout):
+        raise urllib.error.HTTPError(
+            request.full_url,
+            400,
+            "Bad Request",
+            {},
+            BytesIO(b'{"error": "Invalid video"}'),
+        )
+
+    monkeypatch.setattr("urllib.request.urlopen", mock_urlopen)
+
+    response = client.post(
+        "/video/gop",
+        files={"file": ("video.mp4", b"invalid video", "video/mp4")},
+    )
+
+    assert response.status_code == 502
+

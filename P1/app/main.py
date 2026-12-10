@@ -848,3 +848,70 @@ async def video_histogram_endpoint(
             status_code=502,
             detail=f"Could not communicate with FFmpeg service: {exc}",
         ) from exc
+
+# ---------------------------------------------------------------------
+# 14. GOP explorer - S2 Exercise 9
+# ---------------------------------------------------------------------
+
+@app.post("/video/gop")
+async def video_gop_endpoint(
+    file: UploadFile = File(...),
+):
+    """Return the frame type sequence and encoded frame sizes."""
+
+    video_data = file.file.read(MAX_VIDEO_UPLOAD_BYTES + 1)
+
+    if not video_data:
+        raise HTTPException(
+            status_code=400,
+            detail="Uploaded video is empty.",
+        )
+
+    if len(video_data) > MAX_VIDEO_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail="Video exceeds the 100 MB upload limit.",
+        )
+
+    ffmpeg_url = os.getenv(
+        "FFMPEG_URL",
+        "http://ffmpeg:8001",
+    )
+
+    request = urllib.request.Request(
+        f"{ffmpeg_url}/video/gop",
+        data=video_data,
+        headers={
+            "Content-Type": file.content_type or "video/mp4",
+        },
+        method="POST",
+    )
+
+    try:
+        with urllib.request.urlopen(request, timeout=300) as response:
+            gop = json.loads(response.read().decode("utf-8"))
+            return gop
+
+    except urllib.error.HTTPError as exc:
+        error_detail = exc.read().decode(
+            "utf-8",
+            errors="replace",
+        )
+
+        raise HTTPException(
+            status_code=502,
+            detail=f"FFmpeg service error: {error_detail}",
+        ) from exc
+
+    except (urllib.error.URLError, TimeoutError) as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Could not communicate with FFmpeg service: {exc}",
+        ) from exc
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail="Invalid JSON response from FFmpeg service.",
+        ) from exc
+

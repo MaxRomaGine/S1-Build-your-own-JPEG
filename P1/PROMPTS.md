@@ -892,3 +892,107 @@ The screenshot for the submission is [evidence/s2-ex8-histogram.png](evidence/s2
 ### Conclusion
 
 Exercise 8 was successfully implemented and verified using automated tests and a real Docker integration test. The FFmpeg filter was checked visually before and after integrating it into the API.
+
+---
+
+## Exercise 9 – GOP Explorer
+
+### Objective
+
+Implement an endpoint returning the frame type sequence (I, P and B) and encoded size of each frame. Encode Big Buck Bunny with different `-g` and `-bf` values and collect the results for a student-written interpretation.
+
+### AI assistance
+
+We continued the ChatGPT-assisted workflow used in the previous exercises. The AI proposed two H.264 encoding configurations, guided the Docker commands and prepared complete replacements for the three Python files based on Exercise 8. We supplied terminal screenshots of the encoding and test results for verification.
+
+**AI-proposed encoding commands:**
+
+```bash
+docker compose cp videos/bbb_20s.mp4 ffmpeg:/tmp/bbb_20s.mp4
+
+docker compose exec ffmpeg ffmpeg -y \
+  -i /tmp/bbb_20s.mp4 \
+  -c:v libx264 -g 12 -bf 0 -sc_threshold 0 -an \
+  /tmp/bbb_gop12_bf0.mp4
+
+docker compose exec ffmpeg ffmpeg -y \
+  -i /tmp/bbb_20s.mp4 \
+  -c:v libx264 -g 48 -bf 2 -sc_threshold 0 -an \
+  /tmp/bbb_gop48_bf2.mp4
+
+docker compose cp ffmpeg:/tmp/bbb_gop12_bf0.mp4 videos/bbb_gop12_bf0.mp4
+docker compose cp ffmpeg:/tmp/bbb_gop48_bf2.mp4 videos/bbb_gop48_bf2.mp4
+```
+
+The configurations and the decision to disable scene-cut detection and omit audio were proposed by the AI.
+
+### Implementation
+
+1. **FFmpeg service (`ffmpeg/server.py`)**
+   - Added `get_video_gop()` to extract frame types and packet sizes from the first video stream using FFprobe.
+   - Added the HTTP handler and registered `/video/gop`.
+2. **FastAPI service (`app/main.py`)**
+   - Added `POST /video/gop`, following the existing upload validation and forwarding pattern.
+3. **Automated tests (`tests/test_api.py`)**
+   - Added four tests covering success, empty and oversized uploads, and FFmpeg service errors using mocked responses.
+
+### Testing and verification
+
+- Created branch `s2-ex9` from Exercise 8.
+- Encoded both videos and copied them out of the FFmpeg container before rebuilding Docker.
+- Replaced the Python files and rebuilt the Docker services.
+- Ran `docker compose run --rm api pytest -v`: **83 tests passed in 0.96 seconds**.
+- Called the real endpoint for both videos and saved the JSON responses:
+
+```bash
+curl -f -sS -X POST "http://localhost:8000/video/gop" \
+  -F "file=@videos/bbb_gop12_bf0.mp4" \
+  -o evidence/s2-ex9-gop12-bf0.json
+
+curl -f -sS -X POST "http://localhost:8000/video/gop" \
+  -F "file=@videos/bbb_gop48_bf2.mp4" \
+  -o evidence/s2-ex9-gop48-bf2.json
+```
+
+### Experimental results
+
+| Parameter | Video A | Video B |
+|---|---:|---:|
+| GOP size (`-g`) | 12 | 48 |
+| Maximum B-frames (`-bf`) | 0 | 2 |
+| Total frames | 480 | 480 |
+| I-frames | 40 | 10 |
+| P-frames | 440 | 236 |
+| B-frames | 0 | 234 |
+| File size (bytes) | 694922 | 470049 |
+
+The per-frame evidence is saved in:
+
+- [Video A: GOP 12, B-frames 0](evidence/s2-ex9-gop12-bf0.json)
+- [Video B: GOP 48, B-frames 2](evidence/s2-ex9-gop48-bf2.json)
+
+The video files remain local and are not intended to be committed to GitHub. The results above are transcribed from the actual API summaries shown in the terminal. The interpretation is reserved for the student, without AI, as required by the seminar instructions; it belongs in [README.md](README.md).
+
+Codex re-ran the Docker test suite and confirmed **83 passing tests in 1.15 seconds**. Both live API responses matched the saved evidence.
+
+---
+
+## Exercise 10 – Prompt Battle
+
+Both candidates use the Exercise 5 baseline at `4297a2e`. We chose `POST /video/tracks` and use the Exercise 5 Big Buck Bunny MP4 as the live test fixture.
+
+### Shared prompt
+
+> Using only the supplied Exercise 5 baseline (4297a2e), read P1/AI_CONTEXT.md and implement POST /video/tracks. Accept a multipart MP4 in the file field and return JSON with track_count and tracks. List each stream in FFprobe order with index, codec_type and codec_name. Follow the existing two-service architecture: FastAPI forwards the raw upload to POST /video/tracks on the FFmpeg service using urllib, and the FFmpeg service reads streams using FFprobe JSON. Return HTTP 400 for an empty upload, 413 above the existing upload limit and 502 when the FFmpeg service fails. Keep existing endpoints and dependencies intact. Change only P1/app/main.py and P1/ffmpeg/server.py. Provide the initial implementation as a unified diff or the two complete files.
+
+### Codex run
+
+Codex generated its initial patch in an isolated copy. The first test run inherited the current branch's 83 tests from the Docker image. Twelve tests for later exercises returned 404 because those endpoints are absent from the Exercise 5 snapshot. Mounting the Exercise 5 test files plus the four existing track tests corrected the setup. The patch required no code changes.
+
+### Claude run
+
+Claude received the same baseline archive and shared prompt, along with Codex's earlier progress summary. The interface showed Sonnet 5.5 Medium. Claude reported 67 passing baseline tests and a successful live run with a synthetic four-track clip using the two Python services directly. It also reported checking empty and oversized uploads, invalid media and an unavailable backend. It exported its first implementation as a patch and reported zero fixes.
+
+### Common verification
+
+We applied the original Claude patch to a fresh copy of the Exercise 5 baseline. We ran both original implementations with the same Docker images and the same 71 tests, including the four track tests. Both passed and returned HTTP 200 with identical JSON for the Exercise 5 Big Buck Bunny MP4. Neither candidate required code fixes during the comparison. See the [test output](evidence/s2-ex10-tests.txt) and [live response](evidence/s2-ex10-tracks.json).
