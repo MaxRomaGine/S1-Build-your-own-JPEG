@@ -1,0 +1,13 @@
+# Final Reflection – Use of AI in Engineering
+
+We've explored a variety of ways of using AI in software development over the four labs, from looking at and reviewing individual algorithms through to working with coding agents and automated pipelines. That's given us a real insight into the pros and cons of using AI in a real engineering context.
+
+In S1 we worked through the concepts of RGB to YUV conversion, DCT, quantisation, zigzag ordering and RLE. I think it's absolutely vital that you understand those algorithms before you start to rely on AI to implement or improve them. During the AI code review we got a number of suggestions for how to improve our implementation and how to generate unit tests. Not all of the suggestions were necessarily worthwhile and in some cases a simpler implementation was actually the better approach. In a real job I'd use AI to go through my code, spot potential bugs and suggest improvements, but I'd make sure that I'd understood the algorithms myself.
+
+In P1 AI was really useful for FastAPI, Docker and automated testing. It helped us to structure the project, debug errors and spot potential security issues (e.g. the missing upload size limit). Those are the sorts of things I'd absolutely use AI for in a professional capacity as it's a massive time saver. I would still personally make the security call and test the app before we'd ever deploy it.
+
+In S2 we used AI to implement the video processing endpoints via FFmpeg. For instance, it was used to generate the macroblock and motion vector visualisations, the YUV histograms and the automated tests. We still had to run the commands, look at the videos that were produced and check that the outputs were correct. Having the context of our repository available to the AI also helped it to generate code that was more in line with the way we'd already written our code.
+
+Regarding P2 I'd see AI agents and automated pipelines as a good way to deal with the larger, more repetitive engineering tasks. In a real world environment I'd use them to automate the workflow, generate the implementation and run the tests. I'd still have control over the architecture, the technical requirements and the evaluation of the final result.
+
+Overall I'd use AI as a tool to increase my productivity rather than as a replacement for my own knowledge. I'd offload the boring stuff (repetitive tasks, documentation, debugging assistance, test generation etc) and retain responsibility for the key technical decisions, security and final verification. AI can generate code at a pace that's absolutely staggering but as an engineer I'd still be the one responsible for understanding what I'm delivering and ensuring that it actually works.
