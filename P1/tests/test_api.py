@@ -856,3 +856,71 @@ def test_video_motion_handles_ffmpeg_error(monkeypatch):
     )
 
     assert response.status_code == 502
+
+# ---------------------------------------------------------------------
+# S2 Exercise 8 - YUV histogram
+# ---------------------------------------------------------------------
+
+def test_video_histogram_success(monkeypatch):
+    expected = b"video with YUV histograms"
+
+    def mock_urlopen(request, timeout):
+        assert request.full_url.endswith("/video/histogram")
+        assert request.method == "POST"
+        assert request.data == b"video content"
+
+        assert timeout == 300
+        return BytesIO(expected)
+
+    monkeypatch.setattr("urllib.request.urlopen", mock_urlopen)
+
+    response = client.post(
+        "/video/histogram",
+        files={"file": ("video.mp4", b"video content", "video/mp4")},
+    )
+
+    assert response.status_code == 200
+    assert response.content == expected
+    assert response.headers["content-type"] == "video/mp4"
+    assert "bbb_histogram.mp4" in response.headers["content-disposition"]
+
+
+def test_video_histogram_rejects_empty_file():
+    response = client.post(
+        "/video/histogram",
+        files={"file": ("empty.mp4", b"", "video/mp4")},
+    )
+
+    assert response.status_code == 400
+
+
+def test_video_histogram_rejects_oversized_file(monkeypatch):
+    monkeypatch.setattr("app.main.MAX_VIDEO_UPLOAD_BYTES", 10)
+
+    response = client.post(
+        "/video/histogram",
+        files={"file": ("large.mp4", b"x" * 11, "video/mp4")},
+    )
+
+    assert response.status_code == 413
+
+
+def test_video_histogram_handles_ffmpeg_error(monkeypatch):
+
+    def mock_urlopen(request, timeout):
+        raise urllib.error.HTTPError(
+            request.full_url,
+            400,
+            "Bad Request",
+            {},
+            BytesIO(b'{"error": "Invalid video"}'),
+        )
+
+    monkeypatch.setattr("urllib.request.urlopen", mock_urlopen)
+
+    response = client.post(
+        "/video/histogram",
+        files={"file": ("video.mp4", b"invalid video", "video/mp4")},
+    )
+
+    assert response.status_code == 502

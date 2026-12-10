@@ -100,6 +100,7 @@ The application exposes the following endpoints.
 | POST | `/video/container` | Creates a 20-second MP4 containing three audio tracks. |
 | POST | `/video/tracks` | Counts video container tracks and identifies their types and codecs. |
 | POST | `/video/motion` | Generates a video with block boundaries and motion-vector overlays. |
+| POST | `/video/histogram` | Generates a video showing the Y, U and V histograms. |
 
 ### 1. API Health Check
 
@@ -1179,3 +1180,59 @@ The complete project test suite passed: **75 tests in 0.91 seconds**.
 ### Conclusion
 
 The `/video/motion` endpoint was successfully implemented and verified using Docker and the actual Big Buck Bunny video. Both the block boundaries and motion vectors were visible in the generated output.
+
+
+---
+
+## Exercise 8 – YUV Histogram
+
+This exercise implements an endpoint that generates a video showing the distribution of Y, U and V values for each frame using FFmpeg.
+
+### Implemented endpoint
+
+`POST /video/histogram`
+
+**Input:**
+- `file`: Uploaded video (MP4).
+
+**Output:**
+
+An H.264 MP4 video containing three stacked histograms, without audio.
+
+### Implementation
+
+FastAPI forwards the uploaded video to the FFmpeg service. The service selects the first video stream, converts it to `yuv444p` and applies the `histogram` filter with `display_mode=stack:components=7:levels_mode=linear`. The result is encoded using H.264 and `yuv420p` for playback compatibility.
+
+The endpoint rejects empty uploads and enforces the existing 100 MB video upload limit.
+
+### Testing
+
+The endpoint was tested with the 20-second Big Buck Bunny video from Exercise 5:
+
+```bash
+curl -f -sS -X POST "http://localhost:8000/video/histogram" \
+  -F "file=@videos/bbb_20s.mp4" \
+  --output videos/bbb_histogram_api.mp4
+```
+
+### Experimental results
+
+The output displayed three separate histograms: Y (luminance), U (blue-difference chrominance) and V (red-difference chrominance). The distributions change with the contents of the video. The API output was visually consistent with the video generated directly using FFmpeg.
+
+![YUV histogram generated through the API](evidence/s2-ex8-histogram.png)
+
+The generated MP4 remains local and can be regenerated with the command above.
+
+### Automated tests and verification
+
+Four API tests were added to cover:
+- Successful histogram generation.
+- Empty video uploads.
+- Oversized video uploads.
+- Errors returned by the FFmpeg service.
+
+The complete project test suite passed: **79 tests in 1.01 seconds**.
+
+### Conclusion
+
+The `/video/histogram` endpoint was successfully implemented and verified using Docker, automated tests and the actual Big Buck Bunny video. All three YUV components were visible in the output.

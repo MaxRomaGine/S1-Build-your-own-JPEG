@@ -172,6 +172,20 @@ def visualize_video_motion(source, destination):
                    check=True, timeout=240)
 
 
+def generate_video_histogram(source, destination):
+    """Generate stacked Y, U and V histograms for each video frame."""
+    command = [
+        "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+        "-i", str(source),
+        "-map", "0:v:0",
+        "-vf", "format=yuv444p,histogram=display_mode=stack:components=7:levels_mode=linear",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-an",
+        str(destination),
+    ]
+    subprocess.run(command, capture_output=True, text=True,
+                   check=True, timeout=240)
+
+
 def create_video_container(source, destination):
     """Create a 20-second MP4 with three audio versions."""
 
@@ -657,6 +671,60 @@ class FFmpegHandler(BaseHTTPRequestHandler):
             )
 
 
+    def handle_video_histogram(self, parsed_url):
+        """Return an MP4 showing the YUV histogram."""
+        try:
+            content_length = int(self.headers.get("Content-Length", 0))
+
+            if content_length <= 0 or content_length > MAX_VIDEO_FILE_SIZE:
+                self.send_json(
+                    400,
+                    {"error": "Invalid or oversized video."},
+                )
+                return
+
+            video_data = self.rfile.read(content_length)
+
+            with tempfile.TemporaryDirectory() as temp_dir:
+                folder = Path(temp_dir)
+                input_file = folder / "input.mp4"
+                output_file = folder / "bbb_histogram.mp4"
+
+                input_file.write_bytes(video_data)
+
+                generate_video_histogram(input_file, output_file)
+
+                output_data = output_file.read_bytes()
+
+            self.send_response(200)
+            self.send_header("Content-Type", "video/mp4")
+            self.send_header("Content-Length", str(len(output_data)))
+            self.send_header(
+                "Content-Disposition",
+                'attachment; filename="bbb_histogram.mp4"',
+            )
+            self.end_headers()
+            self.wfile.write(output_data)
+
+        except subprocess.CalledProcessError:
+            self.send_json(
+                400,
+                {"error": "FFmpeg could not generate the YUV histogram."},
+            )
+
+        except subprocess.TimeoutExpired:
+            self.send_json(504, {"error": "FFmpeg timed out."})
+
+        except ValueError:
+            self.send_json(400, {"error": "Invalid content length."})
+
+        except Exception:
+            self.send_json(
+                500,
+                {"error": "Histogram generation failed."},
+            )
+
+
     def handle_video_tracks(self, parsed_url):
         """Return the number and types of video container tracks."""
 
@@ -726,6 +794,10 @@ class FFmpegHandler(BaseHTTPRequestHandler):
 
         if parsed_url.path == "/video/motion":
             self.handle_video_motion(parsed_url)
+            return
+
+        if parsed_url.path == "/video/histogram":
+            self.handle_video_histogram(parsed_url)
             return
 
         if parsed_url.path != "/battle":

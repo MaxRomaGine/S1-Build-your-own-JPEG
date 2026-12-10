@@ -820,3 +820,75 @@ The screenshot is stored in [evidence/s2-ex7-motion.png](evidence/s2-ex7-motion.
 ### Conclusion
 
 Exercise 7 was successfully implemented and verified using automated tests and a real Docker integration test. The first AI-generated visualization command was checked against the installed FFmpeg version and confirmed visually before being integrated into the API.
+
+
+---
+
+## Exercise 8 – YUV Histogram
+
+### Objective
+
+Implement an endpoint that outputs a video showing the YUV histogram using the FFmpeg `histogram` filter.
+
+### AI assistance
+
+We continued the step-by-step ChatGPT workflow established in Exercises 6 and 7. The AI was given the existing project architecture and the previously working implementation as context. We first tested the proposed FFmpeg filter directly and then integrated it into the API.
+
+**AI-proposed FFmpeg command:**
+
+```bash
+docker compose cp videos/bbb_20s.mp4 ffmpeg:/tmp/bbb_20s.mp4
+docker compose exec ffmpeg ffmpeg -y \
+  -i /tmp/bbb_20s.mp4 \
+  -vf "format=yuv444p,histogram=display_mode=stack:components=7:levels_mode=linear" \
+  -c:v libx264 -pix_fmt yuv420p -an \
+  /tmp/bbb_histogram.mp4
+```
+
+The AI chose stacked histograms, all three components (`components=7`) and linear scaling. The command converts the input to YUV 4:4:4 before computing the histograms and produces an H.264 MP4 without audio. Reference: [FFmpeg histogram filter documentation](https://ffmpeg.org/ffmpeg-filters.html#histogram).
+
+We supplied a screenshot of the resulting histogram video to the AI before replacing the Python files. The following user prompts were also part of the development and verification process:
+
+- "okay sorry i left it yd and now i dont remember where we left it, remind me what i have to do please"
+- "75 passed"
+- "yes, now all 79 passed"
+- "thats what i have, the one from yd and now's"
+
+### Implementation
+
+1. **FFmpeg service (`ffmpeg/server.py`)**
+   - Added `generate_video_histogram()` to run the verified filter with explicit selection of the first video stream (`-map 0:v:0`).
+   - Added `handle_video_histogram()` and registered `/video/histogram`.
+
+2. **FastAPI service (`app/main.py`)**
+   - Added `POST /video/histogram`.
+   - Validated empty and oversized uploads.
+   - Forwarded the video to the FFmpeg service and returned the generated MP4.
+
+3. **Automated tests (`tests/test_api.py`)**
+   - Added four tests covering successful requests, empty uploads, oversized uploads and FFmpeg service errors.
+   - Mocked the FFmpeg response to test the API independently of the actual video processing.
+
+### Testing and verification
+
+- Created a working branch (`s2-ex8`) based on Exercise 7.
+- Generated the histogram directly using FFmpeg and inspected it in QuickTime Player.
+- After resuming the exercise the following day, the test suite still reported 75 passing tests, corresponding to the previous implementation.
+- Replaced the three Python files with the Exercise 8 versions and rebuilt Docker. The complete test suite then passed: **79 tests in 1.01 seconds**.
+- Tested the new endpoint using the real Big Buck Bunny video:
+
+```bash
+curl -f -sS -X POST "http://localhost:8000/video/histogram" \
+  -F "file=@videos/bbb_20s.mp4" \
+  --output videos/bbb_histogram_api.mp4
+```
+
+### Experimental results
+
+Both the direct FFmpeg output and the API-generated output were opened in QuickTime Player. All three stacked YUV histograms were visible. The outputs were visually consistent; no pixel-by-pixel comparison was performed.
+
+The screenshot for the submission is [evidence/s2-ex8-histogram.png](evidence/s2-ex8-histogram.png). The generated videos remain local and should not be committed to GitHub.
+
+### Conclusion
+
+Exercise 8 was successfully implemented and verified using automated tests and a real Docker integration test. The FFmpeg filter was checked visually before and after integrating it into the API.
