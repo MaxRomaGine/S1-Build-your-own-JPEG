@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import json
 import tempfile
+from zipfile import ZipFile
 import re
 import math
 from fractions import Fraction
@@ -22,6 +23,80 @@ def run_ffmpeg(command):
         text=True,
         check=True,
     )
+
+# VP8 and VP9 use WebM with Opus. HEVC and AV1 use MP4 with AAC.
+VIDEO_CODECS = {
+    "vp8": ("libvpx", "libopus", "webm", ["-deadline", "good", "-cpu-used", "4"]),
+    "vp9": ("libvpx-vp9", "libopus", "webm", ["-deadline", "good", "-cpu-used", "4"]),
+    "h265": ("libx265", "aac", "mp4", ["-preset", "fast", "-tag:v", "hvc1"]),
+    "av1": ("libaom-av1", "aac", "mp4", ["-cpu-used", "6"]),
+}
+
+
+def transcode_video(source, destination, codec, bitrate_kbps):
+    """Encode the first video stream and optionally the first audio stream."""
+    encoder, audio, extension, options = VIDEO_CODECS[codec]
+    command = [
+        "ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(source),
+        "-map", "0:V:0", "-map", "0:a:0?", "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2",
+        "-pix_fmt", "yuv420p", "-c:v", encoder, "-b:v", f"{bitrate_kbps}k",
+        *options, "-c:a", audio,
+    ]
+    if extension == "mp4":
+        command += ["-movflags", "+faststart"]
+    subprocess.run([*command, str(destination)], check=True, capture_output=True, timeout=300)
+
+
+# Height, target video bitrate in kb/s. The lower rungs also support small inputs.
+ENCODING_LADDER = ((1080, 4500), (720, 2400), (480, 1200), (360, 700), (180, 300), (120, 150))
+
+
+def package_hls(source, directory):
+    """Build aligned, H.264/AAC HLS renditions and return a ZIP archive."""
+    probe = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,width,height",
+         "-of", "json", str(source)],
+        capture_output=True, check=True, timeout=30,
+    )
+    streams = json.loads(probe.stdout)["streams"]
+    height = next((stream["height"] for stream in streams if stream["codec_type"] == "video"), 0)
+    if height < 2:
+        raise ValueError("No supported video stream found.")
+    audio = any(stream["codec_type"] == "audio" for stream in streams)
+    rungs = [(rung, rate) for rung, rate in ENCODING_LADDER if rung <= height]
+    if not rungs or height < 360 and height != rungs[0][0]:
+        rungs.insert(0, (height // 2 * 2, 400))
+
+    command = ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(source)]
+    variants = []
+    for index, (rung, rate) in enumerate(rungs):
+        command += [
+            "-map", "0:V:0", f"-filter:v:{index}", f"scale=-2:{rung}",
+            f"-b:v:{index}", f"{rate}k", f"-maxrate:v:{index}", f"{rate}k",
+            f"-bufsize:v:{index}", f"{rate * 2}k",
+        ]
+        variant = f"v:{index}"
+        if audio:
+            command += ["-map", "0:a:0"]
+            variant += f",a:{index}"
+        variants.append(variant)
+
+    command += [
+        "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+        "-force_key_frames", "expr:gte(t,n_forced*4)", "-sc_threshold", "0",
+        "-c:a", "aac", "-b:a", "96k", "-f", "hls", "-hls_time", "4",
+        "-hls_playlist_type", "vod", "-hls_flags", "independent_segments",
+        "-master_pl_name", "master.m3u8", "-var_stream_map", " ".join(variants),
+        "-hls_segment_filename", "variant_%v_%04d.ts", "variant_%v.m3u8",
+    ]
+    subprocess.run(command, cwd=directory, check=True, capture_output=True, timeout=270)
+    archive = directory / "ladder.zip"
+    with ZipFile(archive, "w") as bundle:
+        for path in sorted(directory.iterdir()):
+            if path.suffix in (".m3u8", ".ts"):
+                bundle.write(path, path.name)
+    return archive
+
 
 def resize_video(source, destination, width, height):
     """Resize a video using FFmpeg."""
@@ -838,8 +913,53 @@ class FFmpegHandler(BaseHTTPRequestHandler):
             self.send_json(500, {"error": "GOP extraction failed."})
 
 
+    def handle_video_convert(self, parsed_url):
+        query = parse_qs(parsed_url.query)
+        ladder = parsed_url.path == "/video/ladder"
+        codec = query.get("codec", [""])[0]
+        try:
+            bitrate = int(query.get("bitrate_kbps", ["1000"])[0])
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            self.send_json(400, {"error": "Invalid bitrate or upload length."})
+            return
+        if length <= 0 or (not ladder and (codec not in VIDEO_CODECS or not 50 <= bitrate <= 20000)):
+            self.send_json(400, {"error": "Invalid codec, bitrate or upload."})
+            return
+        if length > MAX_VIDEO_FILE_SIZE:
+            self.send_json(413, {"error": "Video exceeds the upload limit."})
+            return
+
+        extension = "zip" if ladder else VIDEO_CODECS[codec][2]
+        try:
+            with tempfile.TemporaryDirectory() as directory:
+                source = Path(directory) / "source"
+                output = Path(directory) / f"converted.{extension}"
+                source.write_bytes(self.rfile.read(length))
+                if ladder:
+                    output = package_hls(source, Path(directory))
+                else:
+                    transcode_video(source, output, codec, bitrate)
+                data = output.read_bytes()
+        except (ValueError, subprocess.CalledProcessError):
+            self.send_json(400, {"error": "FFmpeg could not process the upload."})
+            return
+        except subprocess.TimeoutExpired:
+            self.send_json(504, {"error": "Video conversion timed out."})
+            return
+
+        self.send_response(200)
+        self.send_header("Content-Type", "application/zip" if ladder else f"video/{extension}")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
     def do_POST(self):
         parsed_url = urlparse(self.path)
+
+        if parsed_url.path in ("/video/convert", "/video/ladder"):
+            self.handle_video_convert(parsed_url)
+            return
 
         if parsed_url.path == "/video/resize":
             self.handle_video_resize(parsed_url)
@@ -971,8 +1091,7 @@ class FFmpegHandler(BaseHTTPRequestHandler):
             )
 
 
-server = HTTPServer(("0.0.0.0", 8001), FFmpegHandler)
-
-print("FFmpeg service running on port 8001")
-
-server.serve_forever()
+if __name__ == "__main__":
+    server = HTTPServer(("0.0.0.0", 8001), FFmpegHandler)
+    print("FFmpeg service running on port 8001")
+    server.serve_forever()

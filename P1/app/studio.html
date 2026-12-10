@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Monster API Studio</title>
+<style>
+:root { color-scheme: dark; font: 16px system-ui, sans-serif; background: #10141c; color: #e7eefb; }
+[hidden] { display: none !important; }
+body { margin: 0; }
+main { max-width: 760px; margin: 8vh auto; padding: 24px; }
+h1 { font-size: clamp(2rem, 6vw, 3.75rem); margin: 0 0 1.5rem; letter-spacing: -.055em; }
+form { display: grid; gap: 1rem; background: #1b2433; border: 1px solid #38455a; border-radius: 16px; padding: 24px; }
+label { display: grid; gap: .5rem; }
+select, input, button { font: inherit; }
+select, button { padding: .65rem; border-radius: 8px; }
+button { background: #a4f6c0; color: #10251c; border: 0; font-weight: 700; }
+progress, video { width: 100%; }
+video { margin-top: 1.5rem; background: #000; border-radius: 12px; }
+a { color: #a4f6c0; }
+</style>
+</head>
+<body>
+<main>
+<h1>Monster API Studio</h1>
+<form>
+<label>Source video <input id="file" type="file" accept="video/*" required></label>
+<label>Output <select id="target">
+<option value="vp8">VP8 · WebM</option><option value="vp9">VP9 · WebM</option>
+<option value="h265">H.265 · MP4</option><option value="av1">AV1 · MP4</option>
+<option value="ladder">Adaptive HLS ladder</option>
+</select></label>
+<button>Process video</button>
+<progress id="progress" max="100" hidden aria-label="Processing progress"></progress>
+<div id="status" role="status"></div>
+</form>
+<video controls playsinline hidden></video>
+<p><label id="quality-control" hidden>HLS quality <select id="quality"></select></label></p>
+<a id="download" hidden download>Download result</a>
+</main>
+<script>
+const form = document.querySelector('form');
+const video = document.querySelector('video');
+const progress = document.querySelector('#progress');
+const status = document.querySelector('#status');
+const download = document.querySelector('#download');
+const quality = document.querySelector('#quality');
+const qualityControl = document.querySelector('#quality-control');
+let objectUrl;
+
+form.addEventListener('submit', event => {
+  event.preventDefault();
+  const file = document.querySelector('#file').files[0];
+  const target = document.querySelector('#target').value;
+  const ladder = target === 'ladder';
+  const button = form.querySelector('button');
+  const data = new FormData();
+  data.append('file', file);
+
+  video.removeAttribute('src');
+  video.load();
+  if (objectUrl) URL.revokeObjectURL(objectUrl);
+  video.hidden = download.hidden = qualityControl.hidden = true;
+  button.disabled = true;
+  progress.hidden = false;
+  progress.value = 0;
+  status.textContent = 'Uploading video…';
+
+  const request = new XMLHttpRequest();
+  request.open('POST', ladder ? '/video/hls-preview' : '/video/convert?codec=' + target);
+  request.responseType = ladder ? 'json' : 'blob';
+  request.upload.onprogress = event => {
+    if (event.lengthComputable) progress.value = 100 * event.loaded / event.total;
+  };
+  request.upload.onload = () => {
+    progress.removeAttribute('value');
+    status.textContent = 'Encoding video…';
+  };
+  request.onload = async () => {
+    if (request.status >= 400) {
+      status.textContent = 'Processing failed (HTTP ' + request.status + ').';
+      return;
+    }
+    if (ladder) {
+      download.href = request.response.download;
+      download.download = 'ladder.zip';
+      if (!video.canPlayType('application/vnd.apple.mpegurl')) {
+        download.hidden = false;
+        status.textContent = 'Ladder ready. Open Studio in Safari for HLS playback.';
+        return;
+      }
+      const masterUrl = new URL(request.response.playlist, location.href);
+      try {
+        const response = await fetch(masterUrl);
+        if (!response.ok) throw new Error('Playlist unavailable');
+        const lines = (await response.text()).split('\n');
+        quality.replaceChildren(new Option('Auto', masterUrl.href));
+        lines.forEach((line, index) => {
+          const resolution = line.match(/RESOLUTION=\d+x(\d+)/);
+          if (resolution && lines[index + 1]) {
+            quality.add(new Option(resolution[1] + 'p', new URL(lines[index + 1].trim(), masterUrl).href));
+          }
+        });
+        quality.onchange = () => {
+          const position = video.currentTime;
+          const playing = !video.paused;
+          video.addEventListener('loadedmetadata', () => {
+            video.currentTime = position;
+            if (playing) video.play().catch(() => {});
+          }, {once: true});
+          video.src = quality.value;
+        };
+        qualityControl.hidden = false;
+        video.src = masterUrl.href;
+      } catch {
+        status.textContent = 'Ladder ready. The preview playlist could not be loaded.';
+        download.hidden = false;
+        return;
+      }
+    } else {
+      objectUrl = URL.createObjectURL(request.response);
+      download.href = video.src = objectUrl;
+      download.download = 'converted-' + target + (target.startsWith('vp') ? '.webm' : '.mp4');
+    }
+    video.hidden = download.hidden = false;
+    status.textContent = 'Video ready.';
+  };
+  request.onerror = () => { status.textContent = 'Connection lost. Try again.'; };
+  request.onloadend = () => { button.disabled = false; progress.hidden = true; };
+  request.send(data);
+});
+</script>
+</body>
+</html>

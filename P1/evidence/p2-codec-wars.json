@@ -1,0 +1,38 @@
+{
+  "fixture": "Exercise 5 bbb_20s.mp4",
+  "target_video_kbps": 250,
+  "encoding_environment": "p1-ffmpeg Docker image",
+  "quality_environment": "ffmpeg version 9.0.2 Copyright (c) 2000-2026 the FFmpeg developers",
+  "vmaf_frames": 480,
+  "audio": "First source audio stream re-encoded with the container preset. File sizes include audio.",
+  "measurements": [
+    {
+      "codec": "vp8",
+      "encode_seconds": 0.811,
+      "file_size_bytes": 807176,
+      "vmaf_mean": 93.86,
+      "verified_codec": "vp8"
+    },
+    {
+      "codec": "vp9",
+      "encode_seconds": 2.292,
+      "file_size_bytes": 828119,
+      "vmaf_mean": 95.504,
+      "verified_codec": "vp9"
+    },
+    {
+      "codec": "h265",
+      "encode_seconds": 1.84,
+      "file_size_bytes": 886816,
+      "vmaf_mean": 95.975,
+      "verified_codec": "hevc"
+    },
+    {
+      "codec": "av1",
+      "encode_seconds": 4.673,
+      "file_size_bytes": 897848,
+      "vmaf_mean": 96.771,
+      "verified_codec": "av1"
+    }
+  ]
+}

@@ -276,3 +276,11 @@ Do not remove existing tests, screenshots or documentation without a clear reaso
 Prioritize simple, understandable implementations over unnecessary complexity.
 
 All AI-generated changes must be reviewed and manually verified before being committed.
+
+## P2 working rules
+
+- Build on the S2 routes and keep their behavior covered by the existing tests.
+- Keep FFmpeg commands in the FFmpeg service. Reuse the codec and rendition settings across conversion, benchmark, and packaging where the output requirements match.
+- Verify each codec with FFprobe on a real clip. Record command settings, fixture, and raw measurements for any benchmark. Confirm the full libvmaf filter is present before measuring VMAF.
+- Keep generated videos, playlists, segments and recordings under the ignored `videos/` directory.
+- Record the task, actual verification, and fixes in the agent log. Preserve the student's ownership of the Exercise 3 analysis, Exercise 7 decision and Exercise 10 reflection.

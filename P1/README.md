@@ -1334,3 +1334,6 @@ The line counts include nonblank, non-comment additions in `app/main.py` and `ff
 
 **Verdict.** Both worked on the first implementation. Codex used 37 fewer production lines and set a timeout on FFprobe. Claude extracted stream parsing into a separate function, which makes the parsing easier to test independently. For this endpoint, Codex was the better fit on code size and timeout handling. The existing project endpoint remains in place.
 
+## P2 – Codec Wars and the Monster API
+
+See the [P2 lab report](P2.md) for API usage, benchmark evidence, and Studio instructions.
